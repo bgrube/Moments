@@ -89,7 +89,7 @@ BEAM_POL_INFOS: dict[str, dict[str, BeamPolInfo | None]] = {  # <data-period lab
       PhiLab = -45,
     ),
     "AMO"   : None,
-    "Unpol" : None,
+    "UNPOL" : None,
   },
   # Phase-I polarization values are obtained using Version 9 of `makePolVals` tool from https://halldweb.jlab.org/wiki-private/index.php/TPOL_Polarization
   # beam polarization angles in lab frame are taken from `Lab Phi` column of tables 2 to 6 in GlueX-doc-3977-v7
@@ -115,7 +115,7 @@ BEAM_POL_INFOS: dict[str, dict[str, BeamPolInfo | None]] = {  # <data-period lab
       PhiLab = -41.6,
     ),
     "AMO"   : None,
-    "Unpol" : None,
+    "UNPOL" : None,
   },
   "2018_01" : {  # Spring 2018 polarization magnitudes obtained by running `.x makePolVals.C(18, 1, 0, 75)` in ROOT shell
     "ALL" : BeamPolInfo(  # read polarization values for each event from the given column names
@@ -139,7 +139,7 @@ BEAM_POL_INFOS: dict[str, dict[str, BeamPolInfo | None]] = {  # <data-period lab
       PhiLab = -42.4,
     ),
     "AMO"   : None,
-    "Unpol" : None,
+    "UNPOL" : None,
   },
   "2018_08" : {  # Fall 2018 polarization magnitudes obtained by running `.x makePolVals.C(18, 2, 0, 75)` in ROOT shell
     "ALL" : BeamPolInfo(  # read polarization values for each event from the given column names
@@ -163,7 +163,7 @@ BEAM_POL_INFOS: dict[str, dict[str, BeamPolInfo | None]] = {  # <data-period lab
       PhiLab = -42.1,
     ),
     "AMO"   : None,
-    "Unpol" : None,
+    "UNPOL" : None,
   },
   "2019_11" : {  # Spring 2020 polarization magnitudes obtained by running `root makePolVals2020.C'(0)'` using version `V2`
     "ALL" : BeamPolInfo(  # read polarization values for each event from the given column names
@@ -187,7 +187,7 @@ BEAM_POL_INFOS: dict[str, dict[str, BeamPolInfo | None]] = {  # <data-period lab
       PhiLab = -42.2,
     ),
     "AMO"   : None,
-    "Unpol" : None,
+    "UNPOL" : None,
   },
   "2023_01" : {  # Spring 2023 polarization magnitudes obtained by running `root makePolVals2023.C'(0)'` using version `V1`
     "ALL" : BeamPolInfo(  # read polarization values for each event from the given column names
@@ -211,7 +211,7 @@ BEAM_POL_INFOS: dict[str, dict[str, BeamPolInfo | None]] = {  # <data-period lab
       PhiLab = -42.1,
     ),
     "AMO"   : None,
-    "Unpol" : None,
+    "UNPOL" : None,
   },
 }
 
@@ -411,8 +411,8 @@ class AnalysisConfig:
   tBinLabels:          tuple[str, ...]            = (  # labels of t bins to process
     "tbin_0.4_0.5",
   )
-  beamPolLabels:       tuple[str, ...]            = (  # labels of beam polarizations to process, e.g. "PARA_0"; use "AMO" or "Unpol" for unpolarized data  #TODO store list of BeamPolInfos and generate labels with a function
-    "Unpol",
+  beamPolLabels:       tuple[str, ...]            = (  # labels of beam polarizations to process, e.g. "PARA_0"; use "AMO" or "UNPOL" for unpolarized data  #TODO store list of BeamPolInfos and generate labels with a function
+    "UNPOL",
   )
   inputDataFormats:    dict[DataType, DataFormat] = field(default_factory = lambda: {  # input data formats for each data type
     AnalysisConfig.DataType.REAL_DATA             : AnalysisConfig.DataFormat.ALEX,
@@ -853,7 +853,7 @@ CFG_UNPOLARIZED_ETAPETA = AnalysisConfig(
     # "LOWT",
     "XSCUTS",
   ),
-  beamPolLabels      = ("Unpol", ),
+  beamPolLabels      = ("UNPOL", ),
   inputDataFormats   = {
     AnalysisConfig.DataType.REAL_DATA             : AnalysisConfig.DataFormat.FSROOT,
     AnalysisConfig.DataType.ACCEPTED_PHASE_SPACE  : AnalysisConfig.DataFormat.FSROOT,
