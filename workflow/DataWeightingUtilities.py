@@ -227,7 +227,7 @@ def reweightKinDistribution(
 
 def loadDataToWeight(
   inputDataDef:     tuple[str, str, AnalysisConfig.DataFormat] | int,
-    # if `tuple`: a tuple (<file path>, <tree name>, <data format>) is expected
+    # if `tuple`: a tuple (<file path>, <tree name>, <data format>) is expected  #TODO use dataclass
     # if `int`: phase-space distribution in angles is generated with given number of events
   cfg:              AnalysisConfig,
   massBinning:      HistAxisBinning,  # mass binning used for weighting
@@ -236,33 +236,29 @@ def loadDataToWeight(
   limitNmbEventsTo: int | None         = None,  # if `int`, limits number of events to read from tree
 ) -> tuple[ROOT.RDataFrame, int, list[str]]:
   """Loads data specified by `inputDataDef` and returns them as RDataFrame and the number of input events."""
-  dataToWeight = None
   if (isinstance(inputDataDef, tuple) and (len(inputDataDef) == 3)
       and isinstance(inputDataDef[0], str) and isinstance(inputDataDef[1], str) and isinstance(inputDataDef[2], AnalysisConfig.DataFormat)):
     filePath   = inputDataDef[0]
     treeName   = inputDataDef[1]
     dataFormat = inputDataDef[2]
     dataToWeight = ROOT.RDataFrame(treeName, filePath)
-    assert dataToWeight is not None, f"Could not load data defined by '{inputDataDef}'"
     if limitNmbEventsTo is not None:
       print(f"Limiting total number of input events (before binning) to {limitNmbEventsTo}")
       dataToWeight = dataToWeight.Range(0, limitNmbEventsTo)  # works only in single-thread mode
     originalColumns = list(dataToWeight.GetColumnNames())
-    if isinstance(inputDataDef, tuple):
+    if not dataFormat == AnalysisConfig.DataFormat.FLAT:
       # define columns needed to calculate intensity
-      assert beamPolInfo is not None, "Beam polarization information must be provided when loading raw data from file"
-      if not dataFormat == AnalysisConfig.DataFormat.FLAT:
-        lvs = lorentzVectors(dataFormat = dataFormat)
-        dataToWeight = defineDataFrameColumns(
-          df          = dataToWeight,
-          lvTarget    = lvs["target"],
-          lvBeam      = lvs["beam"],
-          lvRecoil    = lvs[cfg.subsystem.lvRecoilLabel],
-          lvA         = lvs[cfg.subsystem.lvALabel],
-          lvB         = lvs[cfg.subsystem.lvBLabel],
-          beamPolInfo = beamPolInfo,
-          frame       = cfg.frame,
-        )
+      lvs = lorentzVectors(dataFormat = dataFormat)
+      dataToWeight = defineDataFrameColumns(
+        df          = dataToWeight,
+        lvTarget    = lvs["target"],
+        lvBeam      = lvs["beam"],
+        lvRecoil    = lvs[cfg.subsystem.lvRecoilLabel],
+        lvA         = lvs[cfg.subsystem.lvALabel],
+        lvB         = lvs[cfg.subsystem.lvBLabel],
+        beamPolInfo = beamPolInfo,
+        frame       = cfg.frame,
+      )
     kinematicBinFilter: str = massBinning.binFilter(massBinIndex)
     dataToWeight = dataToWeight.Filter(kinematicBinFilter)
     nmbInputEvents = dataToWeight.Count().GetValue()
