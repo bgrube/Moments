@@ -65,24 +65,28 @@ class IntensityFunctor:
     self.invertSign    = invertSign
     self.baseFcnValues = np.zeros((self.nmbMoments, ), dtype = np.float64)  # array for basis function values
     # get moment values as flat, real-valued array
-    # construct quantum-number index ranges that correspond to purely real and purely imaginary moments, respectively
-    indices = self.momentResult.indices
-    maxL = indices.maxL
-    reIndexRange = (
-      QnMomentIndex(momentIndex = 0, L = 0,    M = 0),
-      QnMomentIndex(momentIndex = 1, L = maxL, M = maxL),
-    )  # all H_0 and H_1 moments are real-valued
-    imIndexRange = (
-      QnMomentIndex(momentIndex = 2, L = 1,    M = 1),
-      QnMomentIndex(momentIndex = 2, L = maxL, M = maxL)
-    )  # all H_2 moments are purely imaginary; all H_2(L, 0) are 0
-    # convert to flat-index ranges
-    self.reSlice = slice(indices[reIndexRange[0]], indices[reIndexRange[1]] + 1)
-    self.imSlice = slice(indices[imIndexRange[0]], indices[imIndexRange[1]] + 1)
-    # copy moment values
     self.momentValues = np.zeros((self.nmbMoments, ), dtype = np.float64)
-    self.momentValues[self.reSlice] = np.real(self.momentResult._valsFlatIndex[self.reSlice])
-    self.momentValues[self.imSlice] = np.imag(self.momentResult._valsFlatIndex[self.imSlice])
+    indices = self.momentResult.indices
+    if beamPol == 0.0:
+      # copy moment values
+      self.momentValues = np.real(self.momentResult._valsFlatIndex)
+    else:
+      # construct quantum-number index ranges that correspond to purely real and purely imaginary moments, respectively
+      maxL = indices.maxL
+      reIndexRange = (
+        QnMomentIndex(momentIndex = 0, L = 0,    M = 0),
+        QnMomentIndex(momentIndex = 1, L = maxL, M = maxL),
+      )  # all H_0 and H_1 moments are real-valued
+      imIndexRange = (
+        QnMomentIndex(momentIndex = 2, L = 1,    M = 1),
+        QnMomentIndex(momentIndex = 2, L = maxL, M = maxL)
+      )  # all H_2 moments are purely imaginary; all H_2(L, 0) are 0
+      # convert to flat-index ranges
+      self.reSlice = slice(indices[reIndexRange[0]], indices[reIndexRange[1]] + 1)
+      self.imSlice = slice(indices[imIndexRange[0]], indices[imIndexRange[1]] + 1)
+      # copy moment values
+      self.momentValues[self.reSlice] = np.real(self.momentResult._valsFlatIndex[self.reSlice])
+      self.momentValues[self.imSlice] = np.imag(self.momentResult._valsFlatIndex[self.imSlice])
 
   def calcBaseFcnValues(
     self,
@@ -138,12 +142,15 @@ class IntensityUncertFunctor:
     nmbMoments   = self.intensityFunctor.nmbMoments
     # copy covariance matrix
     self.covMatrix = np.zeros((nmbMoments, nmbMoments), dtype = np.float64)
-    reSlice = self.intensityFunctor.reSlice
-    imSlice = self.intensityFunctor.imSlice
-    self.covMatrix[reSlice, reSlice] = momentResult._V_ReReFlatIndex[reSlice, reSlice]
-    self.covMatrix[imSlice, imSlice] = momentResult._V_ImImFlatIndex[imSlice, imSlice]
-    self.covMatrix[reSlice, imSlice] = momentResult._V_ReImFlatIndex[reSlice, imSlice]
-    self.covMatrix[imSlice, reSlice] = momentResult._V_ReImFlatIndex[reSlice, imSlice].T
+    if beamPol == 0.0:
+      self.covMatrix = momentResult._V_ReReFlatIndex
+    else:
+      reSlice = self.intensityFunctor.reSlice
+      imSlice = self.intensityFunctor.imSlice
+      self.covMatrix[reSlice, reSlice] = momentResult._V_ReReFlatIndex[reSlice, reSlice]
+      self.covMatrix[imSlice, imSlice] = momentResult._V_ImImFlatIndex[imSlice, imSlice]
+      self.covMatrix[reSlice, imSlice] = momentResult._V_ReImFlatIndex[reSlice, imSlice]
+      self.covMatrix[imSlice, reSlice] = momentResult._V_ReImFlatIndex[reSlice, imSlice].T
 
   def __call__(
     self,
@@ -333,10 +340,13 @@ def makeIntensityPositiveDefinite(
   print(f"Integral of negative intensity for shifted  moment values = {negIntensityIntegralFcn(H_shifted)}; ratio = {negIntensityIntegralFcn(H_shifted) / integral if integral != 0 else float('nan')}")
   # construct new MomentResult object with shifted moment values
   momentResultShifted = deepcopy(momentResult)
-  reSlice = negIntensityFunctor.reSlice
-  imSlice = negIntensityFunctor.imSlice
-  momentResultShifted._valsFlatIndex[reSlice] = H_shifted[reSlice]
-  momentResultShifted._valsFlatIndex[imSlice] = H_shifted[imSlice] * 1j  # convert to purely imaginary
+  if beamPol == 0.0:
+    momentResultShifted._valsFlatIndex = H_shifted
+  else:
+    reSlice = negIntensityFunctor.reSlice
+    imSlice = negIntensityFunctor.imSlice
+    momentResultShifted._valsFlatIndex[reSlice] = H_shifted[reSlice]
+    momentResultShifted._valsFlatIndex[imSlice] = H_shifted[imSlice] * 1j  # convert to purely imaginary
   return momentResultShifted, result.fun
 
 
