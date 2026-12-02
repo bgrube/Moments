@@ -537,7 +537,6 @@ def plotIntensityFunctions(
             timer.start("Total execution time")
             print(f"Plotting intensity functions for data period '{dataPeriod}', t bin '{tBinLabel}', beam-polarization orientation '{beamPolLabel}', and L_max = {maxL}")
             momentResultsFilePath = f"{fitResultDirPath}/{cfg.outFileNamePrefix}_moments_{momentType}.pkl"
-            print(f"Reading moments from file '{momentResultsFilePath}'")
             momentResults = MomentResultsKinematicBinning.loadPickle(momentResultsFilePath)
             for useIntensityTerms in (
               # MomentResult.IntensityTermsType.ALL,

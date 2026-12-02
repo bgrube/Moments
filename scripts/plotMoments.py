@@ -222,15 +222,15 @@ def makeAllPlots(
   momentResultsFileBaseName = f"{dataCfg.outFileDirPath}/{cfg.outFileNamePrefix}_moments"
   momentResultsMeas = None
   if os.path.exists(f"{momentResultsFileBaseName}_meas.pkl"):
-    print(f"Reading measured moments from file '{momentResultsFileBaseName}_meas.pkl'")
+    print(f"Reading measured moments")
     momentResultsMeas = MomentResultsKinematicBinning.loadPickle(f"{momentResultsFileBaseName}_meas.pkl")
-  print(f"Reading physical moments from file '{momentResultsFileBaseName}_phys.pkl'")
+  print(f"Reading physical moments")
   momentResultsPhys = MomentResultsKinematicBinning.loadPickle(f"{momentResultsFileBaseName}_phys.pkl")
   momentResultsPhys.scaleBy(scaleFactorPhysicalMoments)  # apply optional scale factor to physical moments
   if compareTo == ComparisonMomentsType.PWA:
-    print(f"Reading PWA moments from file '{momentResultsFileBaseName}_pwa_SPD.pkl'")
+    print(f"Reading PWA moments")
   elif isinstance(compareTo, tuple):
-    print(f"Reading comparison moments from file '{compareTo[0]}'")
+    print(f"Reading comparison moments")
   momentResultsCompare, momentResultsCompareLabel, momentResultsCompareColor = (
     (
       MomentResultsKinematicBinning.loadPickle(f"{momentResultsFileBaseName}_pwa_SPD.pkl"),
@@ -605,9 +605,9 @@ def makeAllPlots(
   if cfg.plotAccPsMoments:
     # load accepted phase-space moments
     try:
-      print(f"Reading measured moments for accepted phase-space MC from file '{momentResultsFileBaseName}_accPs_meas.pkl'")
+      print(f"Reading measured moments for accepted phase-space MC")
       momentResultsAccPsMeas = MomentResultsKinematicBinning.loadPickle(f"{momentResultsFileBaseName}_accPs_meas.pkl")
-      print(f"Reading physical moments for accepted phase-space MC from file '{momentResultsFileBaseName}_accPs_phys.pkl'")
+      print(f"Reading physical moments for accepted phase-space MC")
       momentResultsAccPsPhys = MomentResultsKinematicBinning.loadPickle(f"{momentResultsFileBaseName}_accPs_phys.pkl")
     except FileNotFoundError as e:
       print(f"Warning: File not found. Cannot plot accepted phase-space moments. {e}")

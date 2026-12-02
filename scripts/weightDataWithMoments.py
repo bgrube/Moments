@@ -92,7 +92,6 @@ def weightDataWithMoments(
             print(f"Using analysis configuration:\n{cfg}")
             timer.start("Total execution time")
             momentResultsFilePath = f"{cfg.outFileDirPath(dataPeriod, tBinLabel, beamPolLabel, maxL)}/{cfg.outFileNamePrefix}_{momentsFileName}"
-            print(f"Reading moments from file '{momentResultsFilePath}'")
             momentResults = MomentResultsKinematicBinning.loadPickle(momentResultsFilePath)
             for massBinIndexForWeighting, massBinCenterForWeighting in enumerate(massBinningForWeighting):
               print(f"Weighting events at mass {massBinCenterForWeighting:.{cfg.massBinning.var.nmbDigits}f} {cfg.massBinning.var.unit}")
