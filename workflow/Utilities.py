@@ -38,17 +38,10 @@ def print_command_line_arguments(args: argparse.Namespace) -> None:
   print("-------------------------------------------------------------------------------")
 
 
-#TODO is this really needed?
 def makeDirPath(dirPath: str) -> str:
   """Create path to directory and return directory path as given by argument"""
-  try:
-    os.makedirs(dirPath, exist_ok = False)
-  except FileExistsError:
-    pass  # directory already exists; do nothing
-  except Exception:
-    raise  # something went wrong
-  else:
-    print(f"Created directory '{dirPath}'")
+  os.makedirs(dirPath, exist_ok=True)
+  print(f"Directory ensured at '{dirPath}'")
   return dirPath
 
 
