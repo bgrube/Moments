@@ -120,6 +120,7 @@ if __name__ == "__main__":
         # "(0.100 < minusT and minusT < 0.114)",  #NOTE changing the t-binning this way will yield wrong absolute scale; for the MC, the cut should actually be applied to the generated phase-space data
       ),
       forceIntegralMatrixCalculation = True,
+      # forceIntegralMatrixCalculation = False,
     )
 
   if True:
@@ -150,10 +151,10 @@ if __name__ == "__main__":
     for dataPeriod in cfg.dataPeriods:
       for tBinLabel in cfg.tBinLabels:
         resultsToOverlay: tuple[ResultToOverlay, ...] = (  # last moment result in this tuple defines, which moments are plotted
-          ResultToOverlay("./plots/PiPiPol/2017_01_ver05/tbin_0.100_0.114/PARA_0.maxL_6/unnorm_moments_phys_shifted.pkl",                             "Truth L_{max} = 6"),
-          ResultToOverlay(f"{cfg.outFileDirPath(dataPeriod, tBinLabel, beamPolLabel = 'PARA_0', maxL = 4)}/{cfg.outFileNamePrefix}_moments_phys.pkl", "L_{max} = 4"),
-          ResultToOverlay(f"{cfg.outFileDirPath(dataPeriod, tBinLabel, beamPolLabel = 'PARA_0', maxL = 6)}/{cfg.outFileNamePrefix}_moments_phys.pkl", "L_{max} = 6"),
-          ResultToOverlay("./plots/PiPiPol/2017_01_ver05/tbin_0.100_0.114/PARA_0.maxL_4/unnorm_moments_phys.pkl",                                     "Real data L_{max} = 4"),
+          ResultToOverlay("./plots/PiPiPol/2017_01_ver05/tbin_0.100_0.114/PARA_0.maxL_6/unnorm_moments_phys_shifted.pkl",                             cfg.massBinning.var, "Truth L_{max} = 6"),
+          ResultToOverlay(f"{cfg.outFileDirPath(dataPeriod, tBinLabel, beamPolLabel = 'PARA_0', maxL = 4)}/{cfg.outFileNamePrefix}_moments_phys.pkl", cfg.massBinning.var, "L_{max} = 4"),
+          ResultToOverlay(f"{cfg.outFileDirPath(dataPeriod, tBinLabel, beamPolLabel = 'PARA_0', maxL = 6)}/{cfg.outFileNamePrefix}_moments_phys.pkl", cfg.massBinning.var, "L_{max} = 6"),
+          ResultToOverlay("./plots/PiPiPol/2017_01_ver05/tbin_0.100_0.114/PARA_0.maxL_4/unnorm_moments_phys.pkl",                                     cfg.massBinning.var, "Real data L_{max} = 4"),
         )
         outputDirPath = Utilities.makeDirPath(f"{cfg.outFileDirBasePath}/{dataPeriod}/{tBinLabel}.overlay")
         overlayMoments(
@@ -172,14 +173,14 @@ if __name__ == "__main__":
     # scaleFactor = 2.4515044898120957  # acc MC weighted with L_max = 4 and analyzed with L_max = 6
     # scaleFactor = 2.441922028485739   # acc MC weighted with L_max = 4 and analyzed with L_max = 8
     #
-    # scaleFactor = 1.682258789616807  # gen MC weighted with L_max = 6 and analyzed with L_max = 4, 6, 8
+    # scaleFactor = 1.682258789616807   # gen MC weighted with L_max = 6 and analyzed with L_max = 4, 6, 8
     # scaleFactor = 2.5108970501733427  # acc MC weighted with L_max = 6 and analyzed with L_max = 4
     # scaleFactor = 2.5735512097120283  # acc MC weighted with L_max = 6 and analyzed with L_max = 6
     # scaleFactor = 2.582279973210192   # acc MC weighted with L_max = 6 and analyzed with L_max = 8
     plotIntensityFunctions(
       cfg                      = cfg,
       momentType               = "phys",
-      # makeIntensityPosDefinite = True,  # this is expensive
+      # makeIntensityPosDefinite = True,  #!NOTE! this is expensive
       makeIntensityPosDefinite = False,
       overrideBeamPolInfo      = None,
       scaleFactor              = scaleFactor,
@@ -243,7 +244,7 @@ if __name__ == "__main__":
       tBinLabel:    str,
       beamPolLabel: str
     ) -> str | None:
-      """Default function that returns path of data file in converted format based on data type, data period, t bin label, and beam polarization label"""
+      """Returns path of data file in converted format based on data type, data period, t bin label, and beam polarization label"""
       # one input file for each data type
       if dataType == AnalysisConfig.DataType.REAL_DATA:
         return f"{cfg.convertedDataDirBasePath(dataPeriod, tBinLabel)}/weightedMc.maxL_{cfg.maxLs[0]}_shifted/{beamPolLabel}/weighted_mc_GENERATED_PHASE_SPACE_parityConserving_flat_reweighted.root"
@@ -254,7 +255,7 @@ if __name__ == "__main__":
       else:
         raise ValueError(f"Unknown data type: {dataType}")
     cfgNoAcc._convertedFilePath = convertedFilePathNoAcc
-    cfgNoAcc.outFileDirBasePath = f"./plots/PiPiPol.trueMaxL_{maxL}_noacc.foo"
+    cfgNoAcc.outFileDirBasePath = f"./plots/PiPiPol.trueMaxL_{maxL}_noacc"
     calculateMoments(
       cfg                            = cfgNoAcc,
       additionalColumnDefs           = {},
@@ -278,7 +279,8 @@ if __name__ == "__main__":
   if True:
   # if False:
     print("\n=== Step 8: MC input-output study with GlueX acceptance =======================")
-    for maxL in (4, 6):
+    # loop over L_max values that are used to generate weighted MC
+    for maxL in (4, 6):  # true L_max used to generate MC data
       cfgAcc = deepcopy(CFG_POLARIZED_PIPI)
       cfgAcc.maxLs = (maxL, )
       # weight accepted phase-space data in converted format
@@ -295,25 +297,33 @@ if __name__ == "__main__":
         weightedDataDirPathSuffix = "_shifted",
       )
       # calculate moments from weighted MC
-      def convertedFilePathNoAcc(
+      def convertedFilePathAcc(
         cfg:          AnalysisConfig,
         dataType:     AnalysisConfig.DataType,
         dataPeriod:   str,
         tBinLabel:    str,
         beamPolLabel: str
       ) -> str | None:
-        """Default function that returns path of data file in converted format based on data type, data period, t bin label, and beam polarization label"""
+        """Returns path of data file in converted format based on data type, data period, t bin label, and beam polarization label"""
         # one input file for each data type
         if dataType == AnalysisConfig.DataType.REAL_DATA:
-          return f"{cfg.convertedDataDirBasePath(dataPeriod, tBinLabel)}/weightedMc.maxL_{cfg.maxLs[0]}_shifted/{beamPolLabel}/weighted_mc_ACCEPTED_PHASE_SPACE_parityConserving_flat_reweighted.root"
+          return f"{cfg.convertedDataDirBasePath(dataPeriod, tBinLabel)}/weightedMc.maxL_{maxL}_shifted/{beamPolLabel}/weighted_mc_ACCEPTED_PHASE_SPACE_parityConserving_flat_reweighted.root"
         elif dataType == AnalysisConfig.DataType.ACCEPTED_PHASE_SPACE:
           return f"{cfg.convertedDataDirBasePath(dataPeriod, tBinLabel)}/phaseSpace_acc_flat_{beamPolLabel}.root"
         elif dataType == AnalysisConfig.DataType.GENERATED_PHASE_SPACE:
           return f"{cfg.convertedDataDirBasePath(dataPeriod, tBinLabel)}/phaseSpace_gen_flat_{beamPolLabel}.root"
         else:
           raise ValueError(f"Unknown data type: {dataType}")
-      cfgAcc._convertedFilePath = convertedFilePathNoAcc
-      cfgAcc.outFileDirBasePath = f"./plots/PiPiPol.trueMaxL_{maxL}.foo"
+      cfgAcc._convertedFilePath = convertedFilePathAcc
+      cfgAcc.outFileDirBasePath = f"./plots/PiPiPol.trueMaxL_{maxL}"
+      cfgAcc.maxLs = (  # L_max values used to analyze the weighted MC
+        4,
+        (4, 6),
+        (4, 8),
+        (4, 12),
+        (4, 24),
+        (4, 32),
+      )
       calculateMoments(
         cfg                            = cfgAcc,
         additionalColumnDefs           = {},
@@ -337,8 +347,8 @@ if __name__ == "__main__":
       plotIntensityFunctions(
         cfg                      = cfgAcc,
         momentType               = "phys",
-        makeIntensityPosDefinite = True,  # this is expensive
-        # makeIntensityPosDefinite = False,
+        # makeIntensityPosDefinite = True,  # this is expensive
+        makeIntensityPosDefinite = False,
         overrideBeamPolInfo      = None,
       )
 

@@ -594,8 +594,6 @@ def readInputData(
     phisThrown   = getStdVectorResultPtrFromRdfColumn(data = data, columnName = "phi_thrown")
     if polarization is not None:
       PhisThrown = getStdVectorResultPtrFromRdfColumn(data = data, columnName = "Phi_thrown")
-  else:
-    print(f"No thrown angle columns found")
   # get photon-beam polarization
   beamPol: float | stdVectorDoubleResultPtrType
   if polarization is None:
