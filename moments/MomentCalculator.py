@@ -1284,7 +1284,7 @@ class MomentResult:
     V_aug: npt.NDArray[npt.Shape["2 * nmbMoments, 2 * nmbMoments"], npt.Complex128],
   ) -> None:
     """Set internal covariance matrices for real and imaginary parts from augmented covariance matrix"""
-    nmbMoments = len(self.indices)
+    nmbMoments = len(self)
     V_Hermit = V_aug[:nmbMoments, :nmbMoments]  # Hermitian covariance matrix; Eq. (88)
     V_pseudo = V_aug[:nmbMoments, nmbMoments:]  # pseudo-covariance matrix; Eq. (88)
     self._V_ReReFlatIndex = (np.real(V_Hermit) + np.real(V_pseudo)) / 2  # Eq. (91)
@@ -1295,23 +1295,28 @@ class MomentResult:
     """Scales all moment values by common factor such that H_0(0, 0) = 1"""
     if not self:
       raise ValueError("MomentResult is not valid; cannot normalize")
-    norm: complex = self[self.indices[QnMomentIndex(momentIndex = 0, L = 0, M = 0)]].val  # get value of H_0(0, 0)
-    self._valsFlatIndex /= norm
-    # since H_0(0, 0) might be complex-valued, we have to
-    # i) convert covariance matrices to an augmented covariance matrix
-    V_aug = self.augmentedCovarianceMatrix
-    # ii) scale the augmented covariance matrix with the complex-valued normalization factor
-    #!NOTE! this is not 100% correct because H_0(0, 0) actually
-    #  becomes a constant and its variance should actually be removed
-    #  from the covariance matrix; cross-check with the bootstrap
-    #  estimates to see whether this effect is negligible
-    V_aug /= norm**2
-    # iii) convert the augmented covariance matrix back to the covariance matrices for real and imaginary parts
-    self.setCovarianceMatricesFrom(V_aug)
+    H000: complex = self[self.indices[QnMomentIndex(momentIndex = 0, L = 0, M = 0)]].val  # get value of H_0(0, 0)
+    self._valsFlatIndex /= H000  # normalize all moment values by H_0(0, 0)
+    # perform linear uncertainty propagation
+    nmbMoments = len(self)
+    Vunnorm_aug = self.augmentedCovarianceMatrix  # convert covariance matrices to an augmented covariance matrix
+    # Jacobian of normalization transformation
+    J = np.zeros((nmbMoments, nmbMoments), dtype = np.complex128)
+    for i in range(1, nmbMoments):  # Eq. (141)
+      J[i, i] = 1.0 / H000  # partial derivative of H_i / H_0 w.r.t. H_i
+      J[i, 0] = -self[i].val / (H000**2)  # partial derivative of H_i / H_0 w.r.t. H_0
+    Jconj = np.zeros((nmbMoments, nmbMoments), dtype = np.complex128)  # conjugate Jacobian; Eq. (142)
+    J_aug = np.block([
+      [J,                   Jconj],
+      [np.conjugate(Jconj), np.conjugate(J)],
+    ])  # augmented Jacobian; Eq. (133)
+    Vnorm_aug = J_aug @ (Vunnorm_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (140)
+    # convert the augmented covariance matrix back to the covariance matrices for real and imaginary parts
+    self.setCovarianceMatricesFrom(Vnorm_aug)
     # normalize each bootstrap sample
     for bsSampleIndex in range(self.nmbBootstrapSamples):
-      norm = self._bsSamplesFlatIndex[self.indices[QnMomentIndex(momentIndex = 0, L = 0, M = 0)], bsSampleIndex]
-      self._bsSamplesFlatIndex[:, bsSampleIndex] /= norm
+      H000 = self._bsSamplesFlatIndex[self.indices[QnMomentIndex(momentIndex = 0, L = 0, M = 0)], bsSampleIndex]
+      self._bsSamplesFlatIndex[:, bsSampleIndex] /= H000
 
   def savePickle(
     self,
