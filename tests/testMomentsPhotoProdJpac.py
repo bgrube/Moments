@@ -16,13 +16,7 @@ ROOT.PyConfig.DisableRootLogon = True  # prevent loading of `~/.rootlogon.C`
 
 from moments.MomentCalculator import MomentResult
 from scripts.calculateMoments import calculateMoments
-# from scripts.convertInputData import convertInputData
-# from scripts.overlayMoments import (
-#   overlayMoments,
-#   ResultToOverlay,
-# )
 from scripts.plotIntensityFunctions import plotIntensityFunctions
-# from scripts.plotKinematicDistributions import plotKinematicDistributions
 from scripts.plotMoments import (
   plotMoments,
   readMomentResultsJpac,
@@ -34,20 +28,11 @@ from workflow.AnalysisConfig import (
   MomentIndices,
 )
 from workflow.DataWeightingUtilities import CPP_CODE_RDF_RANDOM_NMB_GENERATOR
-# from workflow.DataConversionUtilities import (
-#   CPP_CODE_FIX_AZIMUTHAL_ANGLE_RANGE,
-#   CPP_CODE_MANDELSTAM_T,
-#   CPP_CODE_MASSPAIR,
-#   CPP_CODE_TRACKDISTFDC,
-#   CPP_CODE_TWO_BODY_ANGLES,
-#   lorentzVectors,
-# )
 from workflow.PlottingUtilities import (
   HistAxisBinning,
   KinematicBinningVariable,
   setupPlotStyle,
 )
-
 from workflow.RootUtilities import loadBasisFunctionsLibrary
 from workflow import Utilities
 
@@ -66,11 +51,6 @@ if __name__ == "__main__":
 
   # declare C++ functions
   ROOT.gInterpreter.Declare(CPP_CODE_RDF_RANDOM_NMB_GENERATOR)
-  # ROOT.gInterpreter.Declare(CPP_CODE_FIX_AZIMUTHAL_ANGLE_RANGE)
-  # ROOT.gInterpreter.Declare(CPP_CODE_MANDELSTAM_T)
-  # ROOT.gInterpreter.Declare(CPP_CODE_MASSPAIR)
-  # ROOT.gInterpreter.Declare(CPP_CODE_TRACKDISTFDC)
-  # ROOT.gInterpreter.Declare(CPP_CODE_TWO_BODY_ANGLES)
 
   cfg = deepcopy(CFG_POLARIZED_PIPI)  # perform analysis of polarized gamma p -> (pi+ pi-) p data
   cfg.dataPeriods   = ("2017_01_ver05", )
