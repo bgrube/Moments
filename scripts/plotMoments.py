@@ -147,11 +147,12 @@ def readMomentResultsJpac(
     binVarMass:    KinematicBinningVariable,  # binning variable for mass bins
     tBinLabel:     str = "t=0.40-0.50",
     dataDirPath:   str = "./data/PiPi/unpolarized/2406.08016",
+    nmbQnDigits:   int = 1,  # number of digits for quantum numbers in JPAC file names
 ) -> MomentResultsKinematicBinning:
   """Reads the moments values from the JPAC fit to the CLAS data in range 3.6 < E_gamma < 3.8 GeV as published in Figs. 6, 7, 13--16 in arXiv:2406.08016"""
   momentDfs: dict[QnMomentIndex, pd.DataFrame] = {}  # key: moment quantum numbers, value: Pandas dataframe with moment values in mass bins
   for qnMomentIndex in momentIndices.qnIndices:
-    dataFilePath = f"{dataDirPath}/Y{qnMomentIndex.L}{qnMomentIndex.M}{tBinLabel}.dat"
+    dataFilePath = f"{dataDirPath}/Y{qnMomentIndex.L:0{nmbQnDigits}d}{qnMomentIndex.M:0{nmbQnDigits}d}{tBinLabel}.dat"
     print(f"Reading JPAC values for moment {qnMomentIndex.label} from file '{dataFilePath}'")
     try:
       momentDf = pd.read_csv(

@@ -93,8 +93,7 @@ if __name__ == "__main__":
 
   print("\n=== MC input-output study with GlueX acceptance =======================")
   # loop over L_max values that are used to generate weighted MC
-  for maxL in (4, ):  # true L_max used to generate MC data
-  # for maxL in (4, 6):  # true L_max used to generate MC data
+  for maxL in (4, 6):  # true L_max used to generate MC data
     cfgGen = deepcopy(cfg)
     cfgGen.maxLs = (maxL, )
     cfgGen.outFileDirBasePath = f"./plots/test/PiPiPol.trueMaxL_{maxL}"
@@ -107,6 +106,9 @@ if __name__ == "__main__":
     jpacMoments = readMomentResultsJpac(
       momentIndices = MomentIndices(maxL),
       binVarMass    = cfg.massBinning.var,
+      tBinLabel     = "t=0.40-0.50",
+      dataDirPath   = "./data/PiPi/unpolarized/2406.08016/ylm_high",
+      nmbQnDigits   = 2,
     )
     # select mass bins from JPAC moments that are closest to chosen binning
     massBinIndicesJpac = tuple(massBinningJpac.findBin(mass + sys.float_info.epsilon) for mass in cfg.massBinning)
@@ -166,6 +168,7 @@ if __name__ == "__main__":
       # (4, 12),
       # (4, 24),
       # (4, 32),
+      6,
       # (6, 8),
       # (6, 12),
       # (6, 24),

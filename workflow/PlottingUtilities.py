@@ -697,6 +697,8 @@ def plotMomentsKinVar(
   # filter out specific moment given by qnIndex
   HVals: list[MomentValueAndTruth] = []
   for binIndex, HPhys in enumerate(momentResults):
+    if momentResultsTrue is not None and momentResultsTrue[binIndex].binCenters != HPhys.binCenters:
+      print(f"Warning: bin centers for bin index {binIndex} do not match: ({HPhys.binCenters=}) != ({momentResultsTrue[binIndex].binCenters=})")
     HVals.append(
       MomentValueAndTruth(
         *HPhys[qnIndex],

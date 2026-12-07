@@ -121,7 +121,7 @@ def weightDataWithMoments(
                 ),
                 weightedDataFilePath = f"{weightedDataDirPath}/{weightedDataFileBaseName}_bin_{massBinIndexForWeighting}.root",
                 cfg                  = cfg,
-                seed                 = 12345 + massBinIndexForWeighting,  # ensure rejection sampling and generated phase-space data in different mass bins are independent
+                seed                 = 12345 + massBinIndexForWeighting,  # ensure rejection sampling and generated phase-space data in different mass bins are independent  #TODO allow setting seed externally
                 beamPolInfo          = beamsPolInfo,
                 limitNmbEventsTo     = limitNmbEventsTo,
               )
