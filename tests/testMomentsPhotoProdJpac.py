@@ -150,7 +150,7 @@ if __name__ == "__main__":
       # one input file for each data type
       convertedDataDirBasePath = f"./data/PiPi/polarized/{dataPeriod}/{tBinLabel}/{cfg.subsystem.pairLabel}"
       if dataType == AnalysisConfig.DataType.REAL_DATA:
-        return f"{cfg.convertedDataDirBasePath(dataPeriod, tBinLabel)}/weightedMc.maxL_{maxL}_Jpac/{beamPolLabel}/weighted_mc_ACCEPTED_PHASE_SPACE_parityConserving_flat_reweighted.root"
+        return f"{cfg.convertedDataDirBasePath(dataPeriod, tBinLabel)}/weightedMc.maxL_{maxL}_Jpac/{beamPolLabel}/weighted_mc_ACCEPTED_PHASE_SPACE_parityConserving_flat.root"
       elif dataType == AnalysisConfig.DataType.ACCEPTED_PHASE_SPACE:
         return f"{convertedDataDirBasePath}/phaseSpace_acc_flat_PARA_0.root"
       elif dataType == AnalysisConfig.DataType.GENERATED_PHASE_SPACE:
