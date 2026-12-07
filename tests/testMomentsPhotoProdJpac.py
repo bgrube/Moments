@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import functools
+import sys
 
 import ROOT
 
@@ -56,6 +57,17 @@ if __name__ == "__main__":
   cfg.dataPeriods   = ("2017_01_ver05", )
   cfg.tBinLabels    = ("tbin_0.100_0.114", )
   cfg.beamPolLabels = ("UNPOL", )
+  cfg.massBinning   = HistAxisBinning(
+    nmbBins = 7,     # 40 MeV wide bins in mass range of SDME analysis; for 2017_01_ver05 data
+    minVal  = 0.60,  # [GeV]
+    maxVal  = 0.88,  # [GeV]
+    _var    = KinematicBinningVariable(
+      name      = "mass",
+      label     = "#it{m}_{#it{#pi}^{#plus}#it{#pi}^{#minus}}",
+      unit      = "GeV/#it{c}^{2}",
+      nmbDigits = 3,
+    ),
+  )
 
   # redirect weighted data
   def convertedFilePathPiPiPol(
@@ -87,33 +99,33 @@ if __name__ == "__main__":
     cfgGen.maxLs = (maxL, )
     cfgGen.outFileDirBasePath = f"./plots/test/PiPiPol.trueMaxL_{maxL}"
     # load JPAC moment values
-    cfgGen.massBinning = HistAxisBinning(  # JPAC binning
+    massBinningJpac = HistAxisBinning(  # JPAC binning
       nmbBins = 100,  # 10 MeV wide bins
       minVal  = 0.4,  # [GeV]
       maxVal  = 1.4,  # [GeV]
-      _var    = KinematicBinningVariable(
-        name      = "mass",
-        label     = "#it{m}_{#it{#pi}^{#plus}#it{#pi}^{#minus}}",
-        unit      = "GeV/#it{c}^{2}",
-        nmbDigits = 4,
-      ),
     )
     jpacMoments = readMomentResultsJpac(
       momentIndices = MomentIndices(maxL),
       binVarMass    = cfg.massBinning.var,
     )
+    # select mass bins from JPAC moments that are closest to chosen binning
+    massBinIndicesJpac = tuple(massBinningJpac.findBin(mass + sys.float_info.epsilon) for mass in cfg.massBinning)
+    print(f"Generating data using JPAC moment values for mass bins {[(index, massBinningJpac[index]) for index in massBinIndicesJpac]}")
+    jpacMoments.moments[:] = [jpacMoments[index] for index in massBinIndicesJpac]
     jpacMomentsFileName = f"testMomentsPhotoProdJpac.maxL_{maxL}.pkl"
     jpacMomentsDir = f"{cfgGen.outFileDirPath(cfg.dataPeriods[0], cfg.tBinLabels[0], cfg.beamPolLabels[0], maxL)}"
     Utilities.makeDirPath(jpacMomentsDir)
-    jpacMomentsFilePath = f"{jpacMomentsDir}/{cfg.outFileNamePrefix}_{jpacMomentsFileName}"
-    jpacMoments.savePickle(jpacMomentsFilePath)
+    jpacMomentsUnnormFilePath = f"{jpacMomentsDir}/{cfg.outFileNamePrefix}_{jpacMomentsFileName}"
+    jpacMoments.savePickle(jpacMomentsUnnormFilePath)
     # weight accepted phase-space data with JPAC moments in converted format
     massBinningForWeighting = deepcopy(cfg.massBinning)
-    massBinningForWeighting.nmbBins *= 8  # finer binning than for moment values
-    #TODO This will wrongly reweight the mass dependence to match the
-    #  measured one but we have to match the one of the JPAC H(0, 0).
-    #  We hence need to generate events according to the JPAC moments
-    #  and then weight with acceptance.
+    #TODO Using the approach below we cannot reweight the mass
+    #  distribution correctly because we only know the true generated
+    #  mass distribution from JPAC's H(0, 0) but would need to know
+    #  the true accepted one.  We hence can only compare normalized
+    #  moments.  An alternative approach would be to first generate
+    #  events according to the JPAC moments using th thrown
+    #  phase-space MC and then apply the acceptance weighting.
     weightDataWithMoments(
       cfg                       = cfgGen,
       momentsFileName           = jpacMomentsFileName,
@@ -121,11 +133,12 @@ if __name__ == "__main__":
       useIntensityTerms         = MomentResult.IntensityTermsType.PARITY_CONSERVING,
       weightInputData           = False,
       massBinningForWeighting   = massBinningForWeighting,
-      reweightMassDistribution  = True,
+      reweightMassDistribution  = False,
       weightedDataDirPathSuffix = "_Jpac",
     )
     # calculate moments from weighted MC
     cfgAna = deepcopy(cfg)
+    cfgAna.normalizeMoments = True
     def convertedFilePathGen(
       cfg:          AnalysisConfig,
       dataType:     AnalysisConfig.DataType,
@@ -169,11 +182,14 @@ if __name__ == "__main__":
     )
     # plot moments from weighted MC
     cfgAna.plotMomentsInBins = True
+    jpacMoments.normalize()  # normalized JPAC moments for plotting
+    jpacMomentsNormFilePath = f"{jpacMomentsDir}/norm_{jpacMomentsFileName}"
+    jpacMoments.savePickle(jpacMomentsNormFilePath)
     plotMoments(
       cfg                         = cfgAna,
       scaleFactorPhysicalMoments  = 1.0,  # no scaling
-      compareTo                   = (jpacMomentsFilePath, "True Values"),
-      normalizeComparisonMoments  = True,  # scale comparison moments to estimated moments
+      compareTo                   = (jpacMomentsNormFilePath, "True Values"),
+      normalizeComparisonMoments  = False,  # scale comparison moments to estimated moments
       outFileType                 = "pdf",
       # outFileType                 = "root",
       yAxisUnit                   = "",
