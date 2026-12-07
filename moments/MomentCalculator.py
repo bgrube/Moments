@@ -1861,10 +1861,10 @@ class MomentCalculator:
       ])  # augmented Jacobian; Eq. (98)
       Vphys_aug = J_aug @ (Vmeas_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (85)
     self.HPhys.setCovarianceMatricesFrom(Vphys_aug)
-    if normalize:
-      self.HPhys.normalize()
     self.HMeas.valid = True
     self.HPhys.valid = True
+    if normalize:
+      self.HPhys.normalize()
 
 
   @dataclass
