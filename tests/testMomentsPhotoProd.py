@@ -62,11 +62,10 @@ print = functools.partial(print, flush = True)
 
 
 # default TH3 plotting options for angular distributions
-TH3_ANG_NMB_BINS = 25
 TH3_ANG_BINNINGS = (
-  HistAxisBinning(TH3_ANG_NMB_BINS,   -1,   +1),
-  HistAxisBinning(TH3_ANG_NMB_BINS, -180, +180),
-  HistAxisBinning(TH3_ANG_NMB_BINS, -180, +180),
+  HistAxisBinning(25,   -1,   +1),  # cos(theta)
+  HistAxisBinning(24, -180, +180),  # phi [deg]
+  HistAxisBinning(24, -180, +180),  # Phi [deg]
 )
 TH3_ANG_TITLE = ";cos#theta;#phi [deg];#Phi [deg]"
 class Th3PlotKwargsType(TypedDict):
@@ -547,7 +546,7 @@ if __name__ == "__main__":
         )
         # weight phase-space distribution with the product of intensity and efficiency formulas
         dataIntensity = weightDataWithIntensityFormula(
-          inputDataDef         = nmbDataEvents,
+          inputDataDef         = nmbDataEvents,  #!NOTE! this is the number of phase-space events used to generate data sample
           massBinning          = massBinning,
           massBinIndex         = 0,
           intensityFormula     = f"({intensityFormula}) * ({efficiencyFormulaGen})",
@@ -611,7 +610,7 @@ if __name__ == "__main__":
       else:
         # weight phase-space distribution with the efficiency formula
         dataAccPs = weightDataWithIntensityFormula(
-          inputDataDef         = nmbAccPsEvents,
+          inputDataDef         = nmbAccPsEvents,  #!NOTE! this is the number of phase-space events used to generate accepted phase-space sample
           massBinning          = massBinning,
           massBinIndex         = 0,
           intensityFormula     = efficiencyFormulaReco,

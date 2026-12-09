@@ -38,7 +38,6 @@ from workflow import Utilities
 from tests.testMomentsPhotoProd import (
   genData,
   genDataFromIntensityFormula,
-  TH3_ANG_NMB_BINS,
   TH3_ANG_TITLE,
 )
 
@@ -130,7 +129,11 @@ def genSigAndBkgDataFromWaves(
   canv.SaveAs(f"{outputDirPath}/{hist.GetName()}.pdf")
 
   # plot angular distributions of data generated from partial-wave amplitudes
-  histBinning = (TH3_ANG_NMB_BINS, -1, +1, TH3_ANG_NMB_BINS, -180, +180, TH3_ANG_NMB_BINS, -180, +180)
+  histBinning = (
+    25, -1,   +1,    # cos(theta)
+    24, -180, +180,  # phi [deg]
+    24, -180, +180,  # Phi [deg]
+  )
   hists = (
     # total angular distribution
     dataPwaModelTot.Histo3D(ROOT.RDF.TH3DModel("data", TH3_ANG_TITLE, *histBinning), "cosTheta", "phiDeg", "PhiDeg"),
