@@ -93,7 +93,7 @@ if __name__ == "__main__":
 
   print("\n=== MC input-output study with GlueX acceptance =======================")
   # loop over L_max values that are used to generate weighted MC
-  for maxL in (4, 6):  # true L_max used to generate MC data
+  for maxL in (4, 6, 10, 16):  # true L_max used to generate MC data
     cfgGen = deepcopy(cfg)
     cfgGen.maxLs = (maxL, )
     cfgGen.outFileDirBasePath = f"./plots/test/PiPiPol.trueMaxL_{maxL}"
@@ -163,19 +163,19 @@ if __name__ == "__main__":
     cfgAna.outFileDirBasePath = cfgGen.outFileDirBasePath
     cfgAna.maxLs = (  # L_max values used to analyze the weighted MC
       4,
-      # (4, 6),
-      # (4, 8),
-      # (4, 12),
-      # (4, 24),
-      # (4, 32),
+      (4, 6),
+      (4, 10),
+      (4, 16),
+      (4, 32),
       6,
-      # (6, 8),
-      # (6, 12),
-      # (6, 24),
-      # (6, 32),
-      # (8, 12),
-      # (8, 24),
-      # (8, 32),
+      (6, 10),
+      (6, 16),
+      (6, 32),
+      10,
+      (10, 16),
+      (10, 32),
+      16,
+      (16, 32),
     )
     calculateMoments(
       cfg                            = cfgAna,
