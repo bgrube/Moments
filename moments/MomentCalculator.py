@@ -802,6 +802,15 @@ class AcceptanceIntegralMatrix:
           inputData.beamPol,
         ))
         self._IFlatIndex[flatIndexMeas, flatIndexPhys] = (8 * np.pi**2 / self.dataSet.nmbGenEvents) * np.dot(fMeasView, fPhysWeighted[flatIndexPhys])
+    # print singular values for debugging purposes
+    singularValues = np.linalg.svd(self.matrix, compute_uv = False)  # singular values sorted in descending order
+    print(
+      f"Condition number of acceptance integral matrix: {singularValues[0] / singularValues[-1] if singularValues[-1] != 0 else float('inf')}, "
+      f"singular values: {singularValues}"
+    )
+    tolerance = 1e-12
+    if singularValues[-1] < tolerance:
+      print("Warning: acceptance integral matrix is rank-deficient")
     assert self.isValid(), f"Acceptance integral matrix does not exist or has wrong shape"
 
   def isValid(self) -> bool:
