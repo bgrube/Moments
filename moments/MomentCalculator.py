@@ -1307,27 +1307,29 @@ class MomentResult:
     nmbMoments = len(self)
     V_Hermit = V_aug[:nmbMoments, :nmbMoments]  # Hermitian covariance matrix; Eq. (88)
     V_pseudo = V_aug[:nmbMoments, nmbMoments:]  # pseudo-covariance matrix; Eq. (88)
-    self._V_ReReFlatIndex = (np.real(V_Hermit) + np.real(V_pseudo)) / 2  # Eq. (91)
-    self._V_ImImFlatIndex = (np.real(V_Hermit) - np.real(V_pseudo)) / 2  # Eq. (92)
-    self._V_ReImFlatIndex = (np.imag(V_pseudo) - np.imag(V_Hermit)) / 2  # Eq. (93)
+    self._V_ReReFlatIndex = (V_Hermit.real + V_pseudo.real) / 2  # Eq. (91)
+    self._V_ImImFlatIndex = (V_Hermit.real - V_pseudo.real) / 2  # Eq. (92)
+    self._V_ReImFlatIndex = (V_pseudo.imag - V_Hermit.imag) / 2  # Eq. (93)
 
   def normalize(self) -> None:
     """Scales all moment values by common factor such that H_0(0, 0) = 1"""
     if not self:
       raise ValueError("MomentResult is not valid; cannot normalize")
-    H000: complex = self[self.indices[QnMomentIndex(momentIndex = 0, L = 0, M = 0)]].val  # get value of H_0(0, 0)
-    self._valsFlatIndex /= H000  # normalize all moment values by H_0(0, 0)
+    H000index = self.indices[QnMomentIndex(momentIndex = 0, L = 0, M = 0)] # index of H_0(0, 0)
+    H000val: complex = self[H000index].val  # value of H_0(0, 0)
+    # normalize all moment values by H_0(0, 0)
+    self._valsFlatIndex /= H000val
     # perform linear uncertainty propagation
     nmbMoments = len(self)
-    Vunnorm_aug = self.augmentedCovarianceMatrix  # convert covariance matrices to an augmented covariance matrix
+    Vunnorm_aug = self.augmentedCovarianceMatrix  # augmented covariance matrix for unnormalized moments
     # Jacobian of normalization transformation
     J = np.zeros((nmbMoments, nmbMoments), dtype = npt.Complex128)
     for i in range(1, nmbMoments):  # Eq. (141)
-      J[i, i] = 1.0 / H000  # partial derivative of H_i / H_0 w.r.t. H_i
-      J[i, 0] = -self[i].val / (H000**2)  # partial derivative of H_i / H_0 w.r.t. H_0
-    Jconj = np.zeros((nmbMoments, nmbMoments), dtype = np.complex128)  # conjugate Jacobian; Eq. (142)
+      J[i, i] = 1.0 / H000val  # partial derivative of H_i / H_0 w.r.t. H_i
+      J[i, 0] = -self[i].val / (H000val**2)  # partial derivative of H_i / H_0 w.r.t. H_0
+    Jconj = np.zeros_like(J)  # conjugate-coordinate Jacobian; Eq. (142)
     J_aug = np.block([
-      [J,                   Jconj],
+      [J,                   Jconj          ],
       [np.conjugate(Jconj), np.conjugate(J)],
     ])  # augmented Jacobian; Eq. (133)
     Vnorm_aug = J_aug @ (Vunnorm_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (140)
@@ -1335,8 +1337,8 @@ class MomentResult:
     self.setCovarianceMatrixFromAug(Vnorm_aug)
     # normalize each bootstrap sample
     for bsSampleIndex in range(self.nmbBootstrapSamples):
-      H000 = self._bsSamplesFlatIndex[self.indices[QnMomentIndex(momentIndex = 0, L = 0, M = 0)], bsSampleIndex]
-      self._bsSamplesFlatIndex[:, bsSampleIndex] /= H000
+      H000val = self._bsSamplesFlatIndex[H000index, bsSampleIndex]
+      self._bsSamplesFlatIndex[:, bsSampleIndex] /= H000val
 
   def savePickle(
     self,
@@ -1818,7 +1820,7 @@ class MomentCalculator:
     if nmbEvents == 0:
       print("WARNING: Input data do not contain any events; all moments are zero")
       return
-    # calculate basis-function values and values of measured moments
+    # calculate values of measured moments from weighted sum of values of basis functions for events
     bootstrapIndices = BootstrapIndices(nmbEvents, nmbBootstrapSamples, bootstrapRandomSeed)
     self.HMeas.nmbBootstrapSamples = nmbBootstrapSamples
     self.HMeas.bootstrapRandomSeed = bootstrapRandomSeed
@@ -1841,12 +1843,15 @@ class MomentCalculator:
       for bsSampleIndex, bsDataIndices in enumerate(bootstrapIndices):  # loop over same set of random data indices for each flatIndex
         fMeasWeightedBsSample = fMeasWeighted[flatIndex][bsDataIndices]  # resample data
         self.HMeas._bsSamplesFlatIndex[flatIndex, bsSampleIndex] = 2 * np.pi * np.sum(fMeasWeightedBsSample)  # calculate bootstrap sample
-    # calculate covariance matrices for measured moments; Eqs. (88), (180), and (181) #TODO update eq numbers
+    # calculate covariance matrices for measured moments; Eqs. (88), (180), and (181)
     Vmeas_aug = (2 * np.pi)**2 * nmbEvents * np.cov(fMeasWeighted, np.conjugate(fMeasWeighted), ddof = 1)
     if applyCovPoissonCorrection:
       # add correction that accounts for Poissonian fluctuations of number of events; Eqs. (123) and (124)
       fMeasWeightedMean = np.mean(fMeasWeighted, axis = 1)
-      fMeasWeightedMean_aug = np.block([fMeasWeightedMean, np.conjugate(fMeasWeightedMean)])
+      fMeasWeightedMean_aug = np.block([
+        fMeasWeightedMean,
+        np.conjugate(fMeasWeightedMean)
+      ])
       Vmeas_aug += (2 * np.pi)**2 * nmbEvents * np.outer(fMeasWeightedMean_aug, np.conjugate(fMeasWeightedMean_aug))
     self.HMeas.setCovarianceMatrixFromAug(Vmeas_aug)
     # calculate physical moments and propagate uncertainty
@@ -1865,7 +1870,7 @@ class MomentCalculator:
       nmbMomentsPhys = len(self.indicesPhys)
       # get (pseudo-)inverse of acceptance integral matrix
       Iinv = integralMatrix.inverse
-      # calculate physical moments, i.e. correct for detection efficiency
+      # calculate physical moments, i.e. correct for detection efficiency ignoring the covariance of the measured moments
       self.HPhys._valsFlatIndex = Iinv @ self.HMeas._valsFlatIndex  # Eq. (83)
       # calculate bootstrap samples for H_phys
       if nmbBootstrapSamples > 0:
@@ -1874,9 +1879,9 @@ class MomentCalculator:
         self.HPhys._bsSamplesFlatIndex[:, bsSampleIndex] = Iinv @ self.HMeas._bsSamplesFlatIndex[:, bsSampleIndex]
       # perform linear uncertainty propagation
       J = Iinv  # Jacobian of efficiency correction; Eq. (101)
-      Jconj = np.zeros((nmbMomentsPhys, nmbMomentsMeas), dtype = np.complex128)  # conjugate Jacobian; Eq. (101)
+      Jconj = np.zeros_like(J)  # conjugate-coordinate Jacobian; Eq. (101)
       J_aug = np.block([
-        [J,                   Jconj],
+        [J,                   Jconj          ],
         [np.conjugate(Jconj), np.conjugate(J)],
       ])  # augmented Jacobian; Eq. (98)
       Vphys_aug = J_aug @ (Vmeas_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (85)
