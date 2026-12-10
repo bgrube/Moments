@@ -1265,6 +1265,17 @@ class MomentResult:
       [self._V_ReImFlatIndex.T, self._V_ImImFlatIndex],
     ])
 
+  #TODO create module with general functions for converting between representations
+  def setCovarianceMatrixFromComp(
+    self,
+    V_comp: npt.NDArray[npt.Shape["2 * nmbMoments, 2 * nmbMoments"], npt.Float64],
+  ) -> None:
+    """Set internal covariance matrices for real and imaginary parts from composite covariance matrix"""
+    nmbMoments = len(self)
+    self._V_ReReFlatIndex = V_comp[:nmbMoments, :nmbMoments]  # Eq. (xx)
+    self._V_ImImFlatIndex = V_comp[nmbMoments:, nmbMoments:]  # Eq. (xx)
+    self._V_ReImFlatIndex = V_comp[:nmbMoments, nmbMoments:]
+
   @property
   def hermitianAndPseudoCovarianceMatrix(self) \
     -> tuple[npt.NDArray[npt.Shape["nmbMoments, nmbMoments"], npt.Complex128],
@@ -1288,7 +1299,7 @@ class MomentResult:
       [np.conjugate(V_pseudo), np.conjugate(V_Hermit)],
     ])
 
-  def setCovarianceMatricesFrom(
+  def setCovarianceMatrixFromAug(
     self,
     V_aug: npt.NDArray[npt.Shape["2 * nmbMoments, 2 * nmbMoments"], npt.Complex128],
   ) -> None:
@@ -1320,8 +1331,8 @@ class MomentResult:
       [np.conjugate(Jconj), np.conjugate(J)],
     ])  # augmented Jacobian; Eq. (133)
     Vnorm_aug = J_aug @ (Vunnorm_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (140)
-    # convert the augmented covariance matrix back to the covariance matrices for real and imaginary parts
-    self.setCovarianceMatricesFrom(Vnorm_aug)
+    # set covariance matrix for normalized moments
+    self.setCovarianceMatrixFromAug(Vnorm_aug)
     # normalize each bootstrap sample
     for bsSampleIndex in range(self.nmbBootstrapSamples):
       H000 = self._bsSamplesFlatIndex[self.indices[QnMomentIndex(momentIndex = 0, L = 0, M = 0)], bsSampleIndex]
@@ -1837,7 +1848,7 @@ class MomentCalculator:
       fMeasWeightedMean = np.mean(fMeasWeighted, axis = 1)
       fMeasWeightedMean_aug = np.block([fMeasWeightedMean, np.conjugate(fMeasWeightedMean)])
       Vmeas_aug += (2 * np.pi)**2 * nmbEvents * np.outer(fMeasWeightedMean_aug, np.conjugate(fMeasWeightedMean_aug))
-    self.HMeas.setCovarianceMatricesFrom(Vmeas_aug)
+    self.HMeas.setCovarianceMatrixFromAug(Vmeas_aug)
     # calculate physical moments and propagate uncertainty
     self.HPhys.nmbBootstrapSamples = nmbBootstrapSamples
     self.HPhys.bootstrapRandomSeed = bootstrapRandomSeed
@@ -1869,7 +1880,7 @@ class MomentCalculator:
         [np.conjugate(Jconj), np.conjugate(J)],
       ])  # augmented Jacobian; Eq. (98)
       Vphys_aug = J_aug @ (Vmeas_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (85)
-    self.HPhys.setCovarianceMatricesFrom(Vphys_aug)
+    self.HPhys.setCovarianceMatrixFromAug(Vphys_aug)
     self.HMeas.valid = True
     self.HPhys.valid = True
     if normalize:
