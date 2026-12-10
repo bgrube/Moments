@@ -1787,6 +1787,11 @@ class MomentCalculator:
     REAL_DATA            = 0
     ACCEPTED_PHASE_SPACE = 4
 
+  class MethodType(Enum):
+    """Enumerates methods used for moment analysis"""
+    MATRIX_INVERSION          = 0  # use inverse or pseudo-inverse of acceptance integral matrix to calculate moments
+    GENERALIZED_LEAST_SQUARES = 1  # use generalized least-squares method to calculate moments
+
   def calculateMoments(
     self,
     dataSourceType:            DataSourceType = DataSourceType.REAL_DATA,  # type of data to calculate moments from
@@ -1794,6 +1799,8 @@ class MomentCalculator:
     applyCovPoissonCorrection: bool           = True,   # if set, Poissonian fluctuation of number of events is taken into account  #TODO add this to `AnalysisConfig`?
     nmbBootstrapSamples:       int            = 0,      # number of bootstrap samples; 0 means no bootstrapping
     bootstrapRandomSeed:       int            = 12345,  # seed used for random number generator used for bootstrap samples
+    method:                    MethodType     = MethodType.MATRIX_INVERSION,  # method used for moment calculation
+    # method:                    MethodType     = MethodType.GENERALIZED_LEAST_SQUARES,  # method used for moment calculation
   ) -> None:
     """Calculates photoproduction moments and their covariances using given data source"""
     # ensure compatibility of moment indices for measured and physical moments
@@ -1854,6 +1861,7 @@ class MomentCalculator:
       ])
       Vmeas_aug += (2 * np.pi)**2 * nmbEvents * np.outer(fMeasWeightedMean_aug, np.conjugate(fMeasWeightedMean_aug))
     self.HMeas.setCovarianceMatrixFromAug(Vmeas_aug)
+    self.HMeas.valid = True
     # calculate physical moments and propagate uncertainty
     self.HPhys.nmbBootstrapSamples = nmbBootstrapSamples
     self.HPhys.bootstrapRandomSeed = bootstrapRandomSeed
@@ -1865,28 +1873,104 @@ class MomentCalculator:
       np.copyto(self.HPhys._valsFlatIndex, self.HMeas._valsFlatIndex)
       np.copyto(Vphys_aug, Vmeas_aug)
       np.copyto(self.HPhys._bsSamplesFlatIndex, self.HMeas._bsSamplesFlatIndex)
+      self.HPhys.setCovarianceMatrixFromAug(Vphys_aug)
     else:
       assert self.indicesMeas.maxL >= self.indicesPhys.maxL, f"{self.indicesMeas.maxL=} must be equal to or larger than {self.indicesPhys.maxL=}"
       nmbMomentsPhys = len(self.indicesPhys)
-      # get (pseudo-)inverse of acceptance integral matrix
-      Iinv = integralMatrix.inverse
-      # calculate physical moments, i.e. correct for detection efficiency ignoring the covariance of the measured moments
-      self.HPhys._valsFlatIndex = Iinv @ self.HMeas._valsFlatIndex  # Eq. (83)
-      # calculate bootstrap samples for H_phys
-      if nmbBootstrapSamples > 0:
-        print(f"Calculating {nmbBootstrapSamples} bootstrap samples for physical moments")
-      for bsSampleIndex in range(nmbBootstrapSamples):
-        self.HPhys._bsSamplesFlatIndex[:, bsSampleIndex] = Iinv @ self.HMeas._bsSamplesFlatIndex[:, bsSampleIndex]
-      # perform linear uncertainty propagation
-      J = Iinv  # Jacobian of efficiency correction; Eq. (101)
-      Jconj = np.zeros_like(J)  # conjugate-coordinate Jacobian; Eq. (101)
-      J_aug = np.block([
-        [J,                   Jconj          ],
-        [np.conjugate(Jconj), np.conjugate(J)],
-      ])  # augmented Jacobian; Eq. (98)
-      Vphys_aug = J_aug @ (Vmeas_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (85)
-    self.HPhys.setCovarianceMatrixFromAug(Vphys_aug)
-    self.HMeas.valid = True
+      if method == MomentCalculator.MethodType.MATRIX_INVERSION:
+        # get (pseudo-)inverse of acceptance integral matrix
+        Iinv = integralMatrix.inverse
+        # calculate physical moments, i.e. correct for detection efficiency ignoring the covariance of the measured moments
+        self.HPhys._valsFlatIndex = Iinv @ self.HMeas._valsFlatIndex  # Eq. (83)
+        # calculate bootstrap samples for H_phys
+        if nmbBootstrapSamples > 0:
+          print(f"Calculating {nmbBootstrapSamples} bootstrap samples for physical moments")
+        for bsSampleIndex in range(nmbBootstrapSamples):
+          self.HPhys._bsSamplesFlatIndex[:, bsSampleIndex] = Iinv @ self.HMeas._bsSamplesFlatIndex[:, bsSampleIndex]
+        # perform linear uncertainty propagation
+        J = Iinv  # Jacobian of efficiency correction; Eq. (101)
+        Jconj = np.zeros_like(J)  # conjugate-coordinate Jacobian; Eq. (101)
+        J_aug = np.block([
+          [J,                   Jconj          ],
+          [np.conjugate(Jconj), np.conjugate(J)],
+        ])  # augmented Jacobian; Eq. (98)
+        Vphys_aug = J_aug @ (Vmeas_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (85)
+        self.HPhys.setCovarianceMatrixFromAug(Vphys_aug)
+      elif method == MomentCalculator.MethodType.GENERALIZED_LEAST_SQUARES:
+        # Perform generalized least squares in a reduced composite
+        # representation.  The full complex-valued relation between
+        # measured and physical moments is
+        #     H_meas = I_acc @ H_phys.
+        # The corresponding full real-valued relation in the composite
+        # representation is
+        #     H_meas^comp = I_comp @ H_phys^comp.
+        # Exact mathematical constraints of the measured and physical
+        # moments are imposed using Boolean masks, leading to the
+        # effective real-valued relation of the reduced quantities
+        #     H_meas^red = I_red @ H_phys^red.
+        print("Using generalized least-squares method to estimate physical moments")
+        # construct quantities in composite representation
+        Hmeas_comp = np.block([
+          self.HMeas._valsFlatIndex.real,
+          self.HMeas._valsFlatIndex.imag,
+        ])  # composite measured moments
+        print(f"!!! {Hmeas_comp.shape=}, {Hmeas_comp=}")
+        Vmeas_comp = self.HMeas.compositeCovarianceMatrix  # composite measured covariance matrix
+        print(f"!!! {Vmeas_comp.shape=}, {Vmeas_comp=}")
+        singularValues = np.linalg.svd(Vmeas_comp, compute_uv = False)  # singular values sorted in descending order
+        print(f"!!! {singularValues=}")
+        I = integralMatrix.matrix
+        I_comp = np.block([
+          [I.real, -I.imag],
+          [I.imag,  I.real],
+        ])  # composite integral matrix
+        # mask Im[H_i(L, 0)], which are exactly zero in measured and physical moments
+        Hmeas_mask = np.full_like(Hmeas_comp, True, dtype = npt.Bool)       # mask for measured moments
+        Hphys_mask = np.full((2 * nmbMomentsPhys), True, dtype = npt.Bool)  # mask for physical moments
+        for L in range(self.indicesMeas.maxL + 1):
+          for momentIndex in range(self.indicesMeas.momentIndexRange):
+            HiL0index = self.indicesMeas[QnMomentIndex(momentIndex, L, 0)]
+            HiL0indexImagPart = HiL0index + nmbMomentsMeas
+            Hmeas_mask[HiL0indexImagPart] = False  # mask imaginary part of H_i(L, 0)
+            HiL0index = self.indicesPhys[QnMomentIndex(momentIndex, L, 0)]
+            HiL0indexImagPart = HiL0index + nmbMomentsPhys
+            Hphys_mask[HiL0indexImagPart] = False  # mask imaginary part of H_i(L, 0)
+        print(f"!!! {Hmeas_mask.shape=}, {Hmeas_mask=}")
+        print(f"!!! {Hphys_mask.shape=}, {Hphys_mask=}")
+        Hmeas_red = Hmeas_comp[Hmeas_mask]  # reduced measured moments
+        print(f"!!! {Hmeas_red.shape=}, {Hmeas_red=}")
+        # reduced covariance matrix of measured moments V_meas^red = R V_meas^comp R^T
+        Vmeas_red = Vmeas_comp[np.ix_(Hmeas_mask, Hmeas_mask)]  # Boolean indexing performs the same row/column selection as R
+        print(f"!!! {Vmeas_red.shape=}, {Vmeas_red=}")
+        # reduced acceptance integral matrix I_red = R I_comp C
+        I_red = I_comp[np.ix_(Hmeas_mask, Hphys_mask)]  # row selection implements R; column selection implements C
+        nmbMeas, nmbPars = I_red.shape
+        if nmbMeas < nmbPars:
+          raise ValueError(f"Error: the reduced equation system is underdetermined: {nmbPars} parameters constrained by only {nmbMeas} measured values."
+          )
+        rank = np.linalg.matrix_rank(I_red)  # ensure that problem is well-posed
+        if rank < nmbPars:
+          raise ValueError(f"Error: rank = {rank} of reduced acceptance matrix < number of parameters {nmbPars}.")
+        # calculate physical moments, i.e. correct for detection efficiency accounting for the covariance of the measured moments; Eq. (xx)
+        singularValues = np.linalg.svd(Vmeas_red, compute_uv = False)  # singular values sorted in descending order
+        print(f"!!! {singularValues=}")
+        Vmeas_red_inv = np.linalg.inv(Vmeas_red)  # inverse of measured reduced covariance matrix  #TODO add checks to make this more robust?
+        G = I_red.T @ (Vmeas_red_inv @ I_red)
+        G_inv = np.linalg.inv(G)  #TODO add checks to make this more robust?
+        Hphys_red = G_inv @ (I_red.T @ (Vmeas_red_inv @ Hmeas_red))  # reduced physical moments
+        print(f"!!! {Hphys_red.shape=}, {Hphys_red=}")
+        Hphys_comp = np.zeros_like(Hmeas_comp)
+        Hphys_comp[Hphys_mask] = Hphys_red  # composite physical moments H_phys^comp = C H_phys^red
+        print(f"!!! {Hphys_comp.shape=}, {Hphys_comp=}")
+        self.HPhys._valsFlatIndex = Hphys_comp[:nmbMomentsPhys] + 1j * Hphys_comp[nmbMomentsPhys:]  # transform composite vector back to complex vector
+        print(f"!!! {self.HPhys._valsFlatIndex=}")
+        # calculate physical covariance matrix
+        # composite covariance matrix of physical moments V_phys^comp = C V_h_red C^T
+        Vphys_comp = np.zeros((2 * nmbMomentsPhys, 2 * nmbMomentsPhys), dtype = npt.Float64)  # rows and columns for exact-zero components remain zero
+        Vphys_comp[np.ix_(Hphys_mask, Hphys_mask)] = G_inv
+        self.HPhys.setCovarianceMatrixFromComp(Vphys_comp)
+      else:
+        raise ValueError(f"Unknown method: {method}")
     self.HPhys.valid = True
     if normalize:
       self.HPhys.normalize()

@@ -57,8 +57,8 @@ public:
 	static
 	void
 	initialize(
-		const unsigned int seed = 123456789,
-		std::size_t    nmbSlots = 0  // if 0 value from `ROOT::GetThreadPoolSize()` is used
+		const unsigned int seed     = 123456789,
+		std::size_t        nmbSlots = 0  // if 0 value from `ROOT::GetThreadPoolSize()` is used
 	)
 	{
 		if (nmbSlots == 0) {
