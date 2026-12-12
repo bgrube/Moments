@@ -1949,8 +1949,23 @@ class MomentCalculator:
         Vmeas_red_inv = np.linalg.inv(Vmeas_red)  # inverse of measured reduced covariance matrix  #TODO add checks to make this more robust?
         G = I_red.T @ (Vmeas_red_inv @ I_red)  # Eq. (151)
         G_inv = np.linalg.inv(G)  #TODO add checks to make this more robust?
-        Hphys_red = G_inv @ (I_red.T @ (Vmeas_red_inv @ Hmeas_red))  # reduced physical moments
+        GLSmap = G_inv @ (I_red.T @ Vmeas_red_inv)  # maps reduced measured moments to reduced physical moments
+        Hphys_red = GLSmap @ Hmeas_red  # GLS estimator for reduced physical moments; Eq. (151)
         print(f"!!! {Hphys_red.shape=}, {Hphys_red=}")
+        if nmbBootstrapSamples > 0:
+          print(f"Calculating {nmbBootstrapSamples} bootstrap samples for physical moments")
+          for bsSampleIndex in range(nmbBootstrapSamples):
+            HmeasBsComp = np.block([
+              self.HMeas._bsSamplesFlatIndex[:, bsSampleIndex].real,
+              self.HMeas._bsSamplesFlatIndex[:, bsSampleIndex].imag,
+            ])
+            HmeasBsRed = HmeasBsComp[Hmeas_mask]
+            HphysBsRed = GLSmap @ HmeasBsRed
+            HphysBsComp = np.zeros((2 * nmbMomentsPhys, ), dtype = npt.Float64)
+            HphysBsComp[Hphys_mask] = HphysBsRed
+            self.HPhys._bsSamplesFlatIndex[:, bsSampleIndex] = (
+              HphysBsComp[:nmbMomentsPhys] + 1j * HphysBsComp[nmbMomentsPhys:]
+            )
         # estimate goodness of fit using chi^2 distribution
         residual = Hmeas_red - I_red @ Hphys_red
         chi2 = residual.T @ Vmeas_red_inv @ residual  # Eq. (155)
