@@ -1917,15 +1917,15 @@ class MomentCalculator:
         # construct quantities in reduced representation by removing Im[H_i(L, 0)], which are exactly zero, from measured and
         # physical moments using boolean masks
         Hmeas_mask = np.full_like(Hmeas_comp, True, dtype = npt.Bool)  # mask for measured moments
+        for qnIndex in self.indicesMeas.qnIndices:
+          if qnIndex.M == 0:
+            HiL0indexImagPart = self.indicesMeas[qnIndex] + nmbMomentsMeas
+            Hmeas_mask[HiL0indexImagPart] = False  # mask imaginary part of measured H_i(L, 0)
         Hphys_mask = np.full((2 * nmbMomentsPhys), True, dtype = npt.Bool)  # mask for physical moments
-        for L in range(self.indicesMeas.maxL + 1):
-          for momentIndex in range(self.indicesMeas.momentIndexRange):
-            HiL0index = self.indicesMeas[QnMomentIndex(momentIndex, L, 0)]
-            HiL0indexImagPart = HiL0index + nmbMomentsMeas
-            Hmeas_mask[HiL0indexImagPart] = False  # mask imaginary part of H_i(L, 0)
-            HiL0index = self.indicesPhys[QnMomentIndex(momentIndex, L, 0)]
-            HiL0indexImagPart = HiL0index + nmbMomentsPhys
-            Hphys_mask[HiL0indexImagPart] = False  # mask imaginary part of H_i(L, 0)
+        for qnIndex in self.indicesPhys.qnIndices:
+          if qnIndex.M == 0:
+            HiL0indexImagPart = self.indicesPhys[qnIndex] + nmbMomentsPhys
+            Hphys_mask[HiL0indexImagPart] = False  # mask imaginary part of physical H_i(L, 0)
         print(f"!!! {Hmeas_mask.shape=}, {Hmeas_mask=}")
         print(f"!!! {Hphys_mask.shape=}, {Hphys_mask=}")
         Hmeas_red = Hmeas_comp[Hmeas_mask]  # reduced measured moments: H_meas^red = S_meas H_meas^comp; Eq. (145)
