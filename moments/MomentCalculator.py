@@ -22,6 +22,7 @@ import numpy as np
 import nptyping as npt
 import os
 import pickle
+import scipy.stats
 import textwrap
 from typing import (
   Any,
@@ -1897,23 +1898,12 @@ class MomentCalculator:
         Vphys_aug = J_aug @ (Vmeas_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (85)
         self.HPhys.setCovarianceMatrixFromAug(Vphys_aug)
       elif method == MomentCalculator.MethodType.GENERALIZED_LEAST_SQUARES:
-        # Perform generalized least squares in a reduced composite
-        # representation.  The full complex-valued relation between
-        # measured and physical moments is
-        #     H_meas = I_acc @ H_phys.
-        # The corresponding full real-valued relation in the composite
-        # representation is
-        #     H_meas^comp = I_comp @ H_phys^comp.
-        # Exact mathematical constraints of the measured and physical
-        # moments are imposed using Boolean masks, leading to the
-        # effective real-valued relation of the reduced quantities
-        #     H_meas^red = I_red @ H_phys^red.
         print("Using generalized least-squares method to estimate physical moments")
-        # construct quantities in composite representation
+        # construct quantities in real-valued composite representation
         Hmeas_comp = np.block([
           self.HMeas._valsFlatIndex.real,
           self.HMeas._valsFlatIndex.imag,
-        ])  # composite measured moments
+        ])  # composite measured moments, Eq. (141)
         print(f"!!! {Hmeas_comp.shape=}, {Hmeas_comp=}")
         Vmeas_comp = self.HMeas.compositeCovarianceMatrix  # composite measured covariance matrix
         print(f"!!! {Vmeas_comp.shape=}, {Vmeas_comp=}")
@@ -1923,9 +1913,10 @@ class MomentCalculator:
         I_comp = np.block([
           [I.real, -I.imag],
           [I.imag,  I.real],
-        ])  # composite integral matrix
-        # mask Im[H_i(L, 0)], which are exactly zero in measured and physical moments
-        Hmeas_mask = np.full_like(Hmeas_comp, True, dtype = npt.Bool)       # mask for measured moments
+        ])  # composite integral matrix; Eq. (142)
+        # construct quantities in reduced representation by removing Im[H_i(L, 0)], which are exactly zero, from measured and
+        # physical moments using boolean masks
+        Hmeas_mask = np.full_like(Hmeas_comp, True, dtype = npt.Bool)  # mask for measured moments
         Hphys_mask = np.full((2 * nmbMomentsPhys), True, dtype = npt.Bool)  # mask for physical moments
         for L in range(self.indicesMeas.maxL + 1):
           for momentIndex in range(self.indicesMeas.momentIndexRange):
@@ -1937,13 +1928,15 @@ class MomentCalculator:
             Hphys_mask[HiL0indexImagPart] = False  # mask imaginary part of H_i(L, 0)
         print(f"!!! {Hmeas_mask.shape=}, {Hmeas_mask=}")
         print(f"!!! {Hphys_mask.shape=}, {Hphys_mask=}")
-        Hmeas_red = Hmeas_comp[Hmeas_mask]  # reduced measured moments
+        Hmeas_red = Hmeas_comp[Hmeas_mask]  # reduced measured moments: H_meas^red = S_meas H_meas^comp; Eq. (145)
         print(f"!!! {Hmeas_red.shape=}, {Hmeas_red=}")
-        # reduced covariance matrix of measured moments V_meas^red = R V_meas^comp R^T
-        Vmeas_red = Vmeas_comp[np.ix_(Hmeas_mask, Hmeas_mask)]  # Boolean indexing performs the same row/column selection as R
+        # reduced covariance matrix of measured moments V_meas^red = S_meas V_meas^comp S_meas^T; Eq. (152)
+        Vmeas_red = Vmeas_comp[np.ix_(Hmeas_mask, Hmeas_mask)]  # Boolean indexing performs the same row/column selection as S_meas
         print(f"!!! {Vmeas_red.shape=}, {Vmeas_red=}")
-        # reduced acceptance integral matrix I_red = R I_comp C
-        I_red = I_comp[np.ix_(Hmeas_mask, Hphys_mask)]  # row selection implements R; column selection implements C
+        singularValues = np.linalg.svd(Vmeas_red, compute_uv = False)  # singular values sorted in descending order
+        print(f"!!! {singularValues=}")
+        # reduced acceptance integral matrix I_red = S_meas I_comp S_phys^T; Eq. (150)
+        I_red = I_comp[np.ix_(Hmeas_mask, Hphys_mask)]  # row selection implements S_meas; column selection implements S_phys^T
         nmbMeas, nmbPars = I_red.shape
         if nmbMeas < nmbPars:
           raise ValueError(f"Error: the reduced equation system is underdetermined: {nmbPars} parameters constrained by only {nmbMeas} measured values."
@@ -1952,22 +1945,28 @@ class MomentCalculator:
         if rank < nmbPars:
           raise ValueError(f"Error: rank = {rank} of reduced acceptance matrix < number of parameters {nmbPars}.")
         # calculate physical moments, i.e. correct for detection efficiency accounting for the covariance of the measured moments; Eq. (xx)
-        singularValues = np.linalg.svd(Vmeas_red, compute_uv = False)  # singular values sorted in descending order
-        print(f"!!! {singularValues=}")
+        #TODO implement numerically more robust computation
         Vmeas_red_inv = np.linalg.inv(Vmeas_red)  # inverse of measured reduced covariance matrix  #TODO add checks to make this more robust?
-        G = I_red.T @ (Vmeas_red_inv @ I_red)
+        G = I_red.T @ (Vmeas_red_inv @ I_red)  # Eq. (151)
         G_inv = np.linalg.inv(G)  #TODO add checks to make this more robust?
         Hphys_red = G_inv @ (I_red.T @ (Vmeas_red_inv @ Hmeas_red))  # reduced physical moments
         print(f"!!! {Hphys_red.shape=}, {Hphys_red=}")
-        Hphys_comp = np.zeros_like(Hmeas_comp)
-        Hphys_comp[Hphys_mask] = Hphys_red  # composite physical moments H_phys^comp = C H_phys^red
+        # estimate goodness of fit using chi^2 distribution
+        residual = Hmeas_red - I_red @ Hphys_red
+        chi2 = residual.T @ Vmeas_red_inv @ residual  # Eq. (155)
+        ndf = nmbMeas - nmbPars
+        Pvalue = 1 - scipy.stats.chi2.cdf(chi2, ndf) if ndf != 0 else float('nan')
+        print(f"Goodness of generalized least-squares fit: chi^2 / ndf = {chi2} / {ndf} = {chi2 / ndf if ndf != 0 else float('inf')}, P-value = {Pvalue}")
+        # calculate composite quantities from reduced ones
+        Hphys_comp = np.zeros((2 * nmbMomentsPhys, ), dtype = npt.Float64)
+        Hphys_comp[Hphys_mask] = Hphys_red  # composite physical moments H_phys^comp = S_phys^T H_phys^red; Eq. (154)
         print(f"!!! {Hphys_comp.shape=}, {Hphys_comp=}")
+        # composite covariance matrix of physical moments V_phys^comp = S_phys^T V_h_red S_phys; Eq. (154)
+        Vphys_comp = np.zeros((2 * nmbMomentsPhys, 2 * nmbMomentsPhys), dtype = npt.Float64)  # rows and columns for exact-zero components remain zero
+        Vphys_comp[np.ix_(Hphys_mask, Hphys_mask)] = G_inv  # Eq. (153)
+        # set result
         self.HPhys._valsFlatIndex = Hphys_comp[:nmbMomentsPhys] + 1j * Hphys_comp[nmbMomentsPhys:]  # transform composite vector back to complex vector
         print(f"!!! {self.HPhys._valsFlatIndex=}")
-        # calculate physical covariance matrix
-        # composite covariance matrix of physical moments V_phys^comp = C V_h_red C^T
-        Vphys_comp = np.zeros((2 * nmbMomentsPhys, 2 * nmbMomentsPhys), dtype = npt.Float64)  # rows and columns for exact-zero components remain zero
-        Vphys_comp[np.ix_(Hphys_mask, Hphys_mask)] = G_inv
         self.HPhys.setCovarianceMatrixFromComp(Vphys_comp)
       else:
         raise ValueError(f"Unknown method: {method}")
