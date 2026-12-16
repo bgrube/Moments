@@ -9,12 +9,17 @@ from __future__ import annotations
 import functools
 import numpy as np
 
+from moments.ComplexRepresentationUtilities import (
+  compositeCovMatrixFromMinimalCov,
+  minimalCovMatricesFromAugmentedCov,
+)
 from moments.MomentCalculator import (
   MomentResultsKinematicBinning,
   QnMomentIndex,
 )
 from workflow.PlottingUtilities import (
   plotComplexMatrix,
+  plotRealMatrix,
 )
 from workflow import Utilities
 
@@ -39,17 +44,18 @@ if __name__ == "__main__":
   momentResult.normalize()
   Vnorm_aug = momentResult.augmentedCovarianceMatrix
   Vdiff_aug = Vnorm_aug - Vscaled_aug
-  for label, V, zRangeAbs, zRangeImag in (
-    ("Unnormalized", Vunnorm_aug, 2.5e8, 1.2e6),
-    ("Scaled",       Vscaled_aug,  7e-4, 3.2e-6),
-    ("Normalized",   Vnorm_aug,    7e-4, 3.2e-6),
-    ("Difference",   Vdiff_aug,    7e-4, 3.2e-6),
+  for label, V_aug, zRangeAbs, zRangeImag, zRangeComp in (
+    ("Unnormalized", Vunnorm_aug, 0.5e8, 1.2e6,  0.5e7),
+    ("Scaled",       Vscaled_aug,  7e-4, 3.2e-6, 5e-6),
+    ("Normalized",   Vnorm_aug,    7e-4, 3.2e-6, 5e-6),
+    ("Difference",   Vdiff_aug,    7e-4, 3.2e-6, 5e-6),
   ):
+    V_comp = compositeCovMatrixFromMinimalCov(*minimalCovMatricesFromAugmentedCov(V_aug))
     print("-------------------------------------------------------------------------------")
-    print(f"{label} augmented covariance matrix:\n{V}")
-    print(f"{label} augmented covariance matrix (diagonal):\n{np.diag(V)}")
+    print(f"{label} augmented covariance matrix:\n{V_aug}")
+    print(f"{label} augmented covariance matrix (diagonal):\n{np.diag(V_aug)}")
     plotComplexMatrix(
-      complexMatrix     = V,
+      complexMatrix     = V_aug,
       pdfFileNamePrefix = f"./V_{label}_",
       axisTitles        = ("Index", "Index"),
       plotTitle         = "",
@@ -57,6 +63,17 @@ if __name__ == "__main__":
       # zRangeImag        = None,
       zRangeAbs         = zRangeAbs,
       zRangeImag        = zRangeImag,
+    )
+    print(f"{label} composite covariance matrix:\n{V_comp}")
+    print(f"{label} composite covariance matrix (diagonal):\n{np.diag(V_comp)}")
+    plotRealMatrix(
+      matrix      = V_comp,
+      pdfFilePath = f"./V_{label}_comp.pdf",
+      axisTitles  = ("Index", "Index"),
+      plotTitle   = "",
+      # zRange      = (None, None),
+      zRange      = (-zRangeComp, +zRangeComp),
+      cmap        = "RdBu",
     )
 
   timer.stop("Total time for analysis")
