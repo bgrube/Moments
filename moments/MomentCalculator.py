@@ -41,6 +41,17 @@ from iminuit.typing import Cost
 import spherical
 import ROOT
 
+from .ComplexRepresentationUtilities import (
+  augmentedMatrixFromDirectAndComplementary,
+  augmentedCovMatrixFromMinimalCov,
+  augmentedVectorFromComplex,
+  compositeCovMatrixFromMinimalCov,
+  compositeVectorFromComplex,
+  hermitianAndPseudoCovMatricesFromMinimalCov,
+  minimalCovMatricesFromAugmentedCov,
+  minimalCovMatricesFromCompositeCov,
+)
+
 
 # always flush print() to reduce garbling of log files due to buffering
 print = functools.partial(print, flush = True)
@@ -1261,21 +1272,18 @@ class MomentResult:
     # Eq. (11) in https://halldweb.jlab.org/doc-private/DocDB/ShowDocument?docid=6125&version=2
     if not self:
       raise ValueError("MomentResult is not valid; cannot access covariance values")
-    return np.block([
-      [self._V_ReReFlatIndex,   self._V_ReImFlatIndex],
-      [self._V_ReImFlatIndex.T, self._V_ImImFlatIndex],
-    ])
+    return compositeCovMatrixFromMinimalCov(
+      V_reRe = self._V_ReReFlatIndex,
+      V_reIm = self._V_ReImFlatIndex,
+      V_imIm = self._V_ImImFlatIndex,
+    )
 
-  #TODO create module with general functions for converting between representations
   def setCovarianceMatrixFromComp(
     self,
     V_comp: npt.NDArray[npt.Shape["2 * nmbMoments, 2 * nmbMoments"], npt.Float64],
   ) -> None:
     """Set internal covariance matrices for real and imaginary parts from composite covariance matrix"""
-    nmbMoments = len(self)
-    self._V_ReReFlatIndex = V_comp[:nmbMoments, :nmbMoments]  # Eq. (xx)
-    self._V_ImImFlatIndex = V_comp[nmbMoments:, nmbMoments:]  # Eq. (xx)
-    self._V_ReImFlatIndex = V_comp[:nmbMoments, nmbMoments:]
+    self._V_ReReFlatIndex, self._V_ReImFlatIndex, self._V_ImImFlatIndex = minimalCovMatricesFromCompositeCov(V_comp)
 
   @property
   def hermitianAndPseudoCovarianceMatrix(self) \
@@ -1285,32 +1293,29 @@ class MomentResult:
     # Eqs. (101) and (102)
     if not self:
       raise ValueError("MomentResult is not valid; cannot access covariance values")
-    return (self._V_ReReFlatIndex + self._V_ImImFlatIndex + 1j * (self._V_ReImFlatIndex.T - self._V_ReImFlatIndex),  # Hermitian covariance matrix
-            self._V_ReReFlatIndex - self._V_ImImFlatIndex + 1j * (self._V_ReImFlatIndex.T + self._V_ReImFlatIndex))  # pseudo-covariance matrix
+    return hermitianAndPseudoCovMatricesFromMinimalCov(
+      V_reRe = self._V_ReReFlatIndex,
+      V_reIm = self._V_ReImFlatIndex,
+      V_imIm = self._V_ImImFlatIndex,
+    )
 
   @property
   def augmentedCovarianceMatrix(self) -> npt.NDArray[npt.Shape["2 * nmbMoments, 2 * nmbMoments"], npt.Complex128]:
     """Returns augmented covariance matrix for all moments indexed by flat index"""
     if not self:
       raise ValueError("MomentResult is not valid; cannot access covariance values")
-    V_Hermit, V_pseudo = self.hermitianAndPseudoCovarianceMatrix
-    # Eq. (95)
-    return np.block([
-      [V_Hermit,               V_pseudo              ],
-      [np.conjugate(V_pseudo), np.conjugate(V_Hermit)],
-    ])
+    return augmentedCovMatrixFromMinimalCov(
+      V_reRe = self._V_ReReFlatIndex,
+      V_reIm = self._V_ReImFlatIndex,
+      V_imIm = self._V_ImImFlatIndex,
+    )
 
   def setCovarianceMatrixFromAug(
     self,
     V_aug: npt.NDArray[npt.Shape["2 * nmbMoments, 2 * nmbMoments"], npt.Complex128],
   ) -> None:
     """Set internal covariance matrices for real and imaginary parts from augmented covariance matrix"""
-    nmbMoments = len(self)
-    V_Hermit = V_aug[:nmbMoments, :nmbMoments]  # Hermitian covariance matrix; Eq. (88)
-    V_pseudo = V_aug[:nmbMoments, nmbMoments:]  # pseudo-covariance matrix; Eq. (88)
-    self._V_ReReFlatIndex = (V_Hermit.real + V_pseudo.real) / 2  # Eq. (91)
-    self._V_ImImFlatIndex = (V_Hermit.real - V_pseudo.real) / 2  # Eq. (92)
-    self._V_ReImFlatIndex = (V_pseudo.imag - V_Hermit.imag) / 2  # Eq. (93)
+    self._V_ReReFlatIndex, self._V_ReImFlatIndex, self._V_ImImFlatIndex = minimalCovMatricesFromAugmentedCov(V_aug)
 
   def normalize(self) -> None:
     """Scales all moment values by common factor such that H_0(0, 0) = 1"""
@@ -1329,10 +1334,7 @@ class MomentResult:
       J[i, i] = 1.0 / H000val  # partial derivative of H_i / H_0 w.r.t. H_i
       J[i, 0] = -self[i].val / (H000val**2)  # partial derivative of H_i / H_0 w.r.t. H_0
     Jconj = np.zeros_like(J)  # conjugate-coordinate Jacobian; Eq. (142)
-    J_aug = np.block([
-      [J,                   Jconj          ],
-      [np.conjugate(Jconj), np.conjugate(J)],
-    ])  # augmented Jacobian; Eq. (133)
+    J_aug = augmentedMatrixFromDirectAndComplementary(J, Jconj)  # augmented Jacobian; Eq. (133)
     Vnorm_aug = J_aug @ (Vunnorm_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (140)
     # set covariance matrix for normalized moments
     self.setCovarianceMatrixFromAug(Vnorm_aug)
@@ -1856,10 +1858,7 @@ class MomentCalculator:
     if applyCovPoissonCorrection:
       # add correction that accounts for Poissonian fluctuations of number of events; Eqs. (123) and (124)
       fMeasWeightedMean = np.mean(fMeasWeighted, axis = 1)
-      fMeasWeightedMean_aug = np.block([
-        fMeasWeightedMean,
-        np.conjugate(fMeasWeightedMean)
-      ])
+      fMeasWeightedMean_aug = augmentedVectorFromComplex(fMeasWeightedMean)
       Vmeas_aug += (2 * np.pi)**2 * nmbEvents * np.outer(fMeasWeightedMean_aug, np.conjugate(fMeasWeightedMean_aug))
     self.HMeas.setCovarianceMatrixFromAug(Vmeas_aug)
     self.HMeas.valid = True
@@ -1891,19 +1890,13 @@ class MomentCalculator:
         # perform linear uncertainty propagation
         J = Iinv  # Jacobian of efficiency correction; Eq. (101)
         Jconj = np.zeros_like(J)  # conjugate-coordinate Jacobian; Eq. (101)
-        J_aug = np.block([
-          [J,                   Jconj          ],
-          [np.conjugate(Jconj), np.conjugate(J)],
-        ])  # augmented Jacobian; Eq. (98)
+        J_aug = augmentedMatrixFromDirectAndComplementary(J, Jconj)  # augmented Jacobian; Eq. (98)
         Vphys_aug = J_aug @ (Vmeas_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (85)
         self.HPhys.setCovarianceMatrixFromAug(Vphys_aug)
       elif method == MomentCalculator.MethodType.GENERALIZED_LEAST_SQUARES:
         print("Using generalized least-squares method to estimate physical moments")
         # construct quantities in real-valued composite representation
-        Hmeas_comp = np.block([
-          self.HMeas._valsFlatIndex.real,
-          self.HMeas._valsFlatIndex.imag,
-        ])  # composite measured moments, Eq. (141)
+        Hmeas_comp = compositeVectorFromComplex(self.HMeas._valsFlatIndex)  # composite measured moments, Eq. (141)
         print(f"!!! {Hmeas_comp.shape=}, {Hmeas_comp=}")
         Vmeas_comp = self.HMeas.compositeCovarianceMatrix  # composite measured covariance matrix
         print(f"!!! {Vmeas_comp.shape=}, {Vmeas_comp=}")
@@ -1955,16 +1948,13 @@ class MomentCalculator:
         if nmbBootstrapSamples > 0:
           print(f"Calculating {nmbBootstrapSamples} bootstrap samples for physical moments")
           for bsSampleIndex in range(nmbBootstrapSamples):
-            HmeasBsComp = np.block([
-              self.HMeas._bsSamplesFlatIndex[:, bsSampleIndex].real,
-              self.HMeas._bsSamplesFlatIndex[:, bsSampleIndex].imag,
-            ])
-            HmeasBsRed = HmeasBsComp[Hmeas_mask]
-            HphysBsRed = GLSmap @ HmeasBsRed
-            HphysBsComp = np.zeros((2 * nmbMomentsPhys, ), dtype = npt.Float64)
-            HphysBsComp[Hphys_mask] = HphysBsRed
+            HmeasBs_comp = compositeVectorFromComplex(self.HMeas._bsSamplesFlatIndex[:, bsSampleIndex])
+            HmeasBs_red = HmeasBs_comp[Hmeas_mask]
+            HphysBs_red = GLSmap @ HmeasBs_red
+            HphysBs_comp = np.zeros((2 * nmbMomentsPhys, ), dtype = npt.Float64)
+            HphysBs_comp[Hphys_mask] = HphysBs_red
             self.HPhys._bsSamplesFlatIndex[:, bsSampleIndex] = (
-              HphysBsComp[:nmbMomentsPhys] + 1j * HphysBsComp[nmbMomentsPhys:]
+              HphysBs_comp[:nmbMomentsPhys] + 1j * HphysBs_comp[nmbMomentsPhys:]
             )
         # estimate goodness of fit using chi^2 distribution
         residual = Hmeas_red - I_red @ Hphys_red
