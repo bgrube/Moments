@@ -1897,10 +1897,8 @@ class MomentCalculator:
         print("Using generalized least-squares method to estimate physical moments")
         # construct quantities in real-valued composite representation
         Hmeas_comp = compositeVectorFromComplex(self.HMeas._valsFlatIndex)  # composite measured moments, Eq. (141)
-        print(f"!!! {Hmeas_comp.shape=}, {Hmeas_comp=}")
         Vmeas_comp = self.HMeas.compositeCovarianceMatrix  # composite measured covariance matrix
-        print(f"!!! {Vmeas_comp.shape=}, {Vmeas_comp=}")
-        singularValues = np.linalg.svd(Vmeas_comp, compute_uv = False)  # singular values sorted in descending order
+        singularValues = np.linalg.svd(Vmeas_comp, compute_uv = False)  # singular values sorted in descending order  #TODO move this into a separate function
         print(f"!!! {singularValues=}")
         I = integralMatrix.matrix
         I_comp = np.block([
@@ -1919,60 +1917,83 @@ class MomentCalculator:
           if qnIndex.M == 0:
             HiL0indexImagPart = self.indicesPhys[qnIndex] + nmbMomentsPhys
             Hphys_mask[HiL0indexImagPart] = False  # mask imaginary part of physical H_i(L, 0)
-        print(f"!!! {Hmeas_mask.shape=}, {Hmeas_mask=}")
-        print(f"!!! {Hphys_mask.shape=}, {Hphys_mask=}")
         Hmeas_red = Hmeas_comp[Hmeas_mask]  # reduced measured moments: H_meas^red = S_meas H_meas^comp; Eq. (145)
-        print(f"!!! {Hmeas_red.shape=}, {Hmeas_red=}")
         # reduced covariance matrix of measured moments V_meas^red = S_meas V_meas^comp S_meas^T; Eq. (152)
         Vmeas_red = Vmeas_comp[np.ix_(Hmeas_mask, Hmeas_mask)]  # Boolean indexing performs the same row/column selection as S_meas
-        print(f"!!! {Vmeas_red.shape=}, {Vmeas_red=}")
         singularValues = np.linalg.svd(Vmeas_red, compute_uv = False)  # singular values sorted in descending order
         print(f"!!! {singularValues=}")
         # reduced acceptance integral matrix I_red = S_meas I_comp S_phys^T; Eq. (150)
         I_red = I_comp[np.ix_(Hmeas_mask, Hphys_mask)]  # row selection implements S_meas; column selection implements S_phys^T
         nmbMeas, nmbPars = I_red.shape
         if nmbMeas < nmbPars:
-          raise ValueError(f"Error: the reduced equation system is underdetermined: {nmbPars} parameters constrained by only {nmbMeas} measured values."
-          )
-        rank = np.linalg.matrix_rank(I_red)  # ensure that problem is well-posed
-        if rank < nmbPars:
-          raise ValueError(f"Error: rank = {rank} of reduced acceptance matrix < number of parameters {nmbPars}.")
-        # calculate physical moments, i.e. correct for detection efficiency accounting for the covariance of the measured moments; Eq. (xx)
-        #TODO implement numerically more robust computation
-        Vmeas_red_inv = np.linalg.inv(Vmeas_red)  # inverse of measured reduced covariance matrix  #TODO add checks to make this more robust?
-        G = I_red.T @ (Vmeas_red_inv @ I_red)  # Eq. (151)
-        G_inv = np.linalg.inv(G)  #TODO add checks to make this more robust?
-        GLSmap = G_inv @ (I_red.T @ Vmeas_red_inv)  # maps reduced measured moments to reduced physical moments
-        Hphys_red = GLSmap @ Hmeas_red  # GLS estimator for reduced physical moments; Eq. (151)
-        print(f"!!! {Hphys_red.shape=}, {Hphys_red=}")
-        if nmbBootstrapSamples > 0:
-          print(f"Calculating {nmbBootstrapSamples} bootstrap samples for physical moments")
-          for bsSampleIndex in range(nmbBootstrapSamples):
-            HmeasBs_comp = compositeVectorFromComplex(self.HMeas._bsSamplesFlatIndex[:, bsSampleIndex])
-            HmeasBs_red = HmeasBs_comp[Hmeas_mask]
-            HphysBs_red = GLSmap @ HmeasBs_red
-            HphysBs_comp = np.zeros((2 * nmbMomentsPhys, ), dtype = npt.Float64)
-            HphysBs_comp[Hphys_mask] = HphysBs_red
-            self.HPhys._bsSamplesFlatIndex[:, bsSampleIndex] = (
-              HphysBs_comp[:nmbMomentsPhys] + 1j * HphysBs_comp[nmbMomentsPhys:]
-            )
+          raise ValueError(f"Error: the reduced equation system is underdetermined: {nmbPars} parameters constrained by only {nmbMeas} measured values.")
+        rank_red = np.linalg.matrix_rank(I_red)
+        if rank_red < nmbPars:  # ensure that problem is well-posed
+          raise ValueError(f"Error: rank = {rank_red} of reduced acceptance integral matrix < number of parameters {nmbPars}.")
+        # calculate physical moments, accounting for detection efficiency and for the covariance of the measured moments,
+        # by solving the generalized least-squares (GLS) problem Hmeas_red = I_red Hphys_red; Eq. (xx)
+        L_V = np.linalg.cholesky(Vmeas_red)  # Cholesky factorization: V_meas^red = L_V L_V^T; requires V_meas^red to be symmetric positive definite
+        # whiten the system, i.e. transform it such that the covariance matrix
+        # of the residuals (Hmeas_red - I_red Hphys_red) becomes the identity matrix
+        #     Hmeas_white = L_V^-1 Hmeas_red
+        #     I_white     = L_V^-1 I_red
+        Hmeas_white = scipy.linalg.solve_triangular(L_V, Hmeas_red, lower = True)
+        I_white     = scipy.linalg.solve_triangular(L_V, I_red,     lower = True)
+        # after whitening the chi^2 objective function of the problem becomes a simple Euclidean norm:
+        #     ||Hmeas_white - I_white Hphys_red||^2
+        # hence the problem becomes an ordinary least-squares (OLS) problem
+        # solve the OLS problem using an SVD-based solver, avoiding explicit construction and inversion of
+        # I_red^T Vmeas_red^{-1} I_red to the parameter estimates
+        Hphys_red, _, rank_white, singularValues = np.linalg.lstsq(I_white, Hmeas_white, rcond = None)
+        if rank_white < nmbPars:  # ensure that problem is well-posed
+          raise ValueError(f"Error: rank = {rank_white} of  whitened acceptance integral matrix < number of parameters = {nmbPars}.")
+        # covariance of the reduced estimate: Vphys_red = (I_white^T I_white)^{-1}
+        # use a Cholesky solve rather than an explicit inverse
+        normalMatrix = I_white.T @ I_white  # normal matrix of the OLS problem
+        normalMatrix = 0.5 * (normalMatrix + normalMatrix.T)  # enforce exact symmetry
+        L_N = scipy.linalg.cho_factor(normalMatrix, lower = True, check_finite = True)  # Cholesky factorization of the normal matrix = L_N L_N^T + flag indicating whether the matrix is lower or upper triangular
+        Vphys_red = scipy.linalg.cho_solve(L_N, np.identity(nmbPars), check_finite = True)  # solves (I_white^T I_white) Vphys_red = I for Vphys_red, without explicitly inverting the normal matrix
+        Vphys_red = 0.5 * (Vphys_red + Vphys_red.T)  # enforce exact symmetry
         # estimate goodness of fit using chi^2 distribution
-        residual = Hmeas_red - I_red @ Hphys_red
-        chi2 = residual.T @ Vmeas_red_inv @ residual  # Eq. (155)
+        residual_white = Hmeas_white - I_white @ Hphys_red
+        chi2 = residual_white.T @ residual_white
         ndf = nmbMeas - nmbPars
         Pvalue = 1 - scipy.stats.chi2.cdf(chi2, ndf) if ndf != 0 else float('nan')
         print(f"Goodness of generalized least-squares fit: chi^2 / ndf = {chi2} / {ndf} = {chi2 / ndf if ndf != 0 else float('nan')}, P-value = {Pvalue}")
         # calculate composite quantities from reduced ones
         Hphys_comp = np.zeros((2 * nmbMomentsPhys, ), dtype = npt.Float64)
         Hphys_comp[Hphys_mask] = Hphys_red  # composite physical moments H_phys^comp = S_phys^T H_phys^red; Eq. (154)
-        print(f"!!! {Hphys_comp.shape=}, {Hphys_comp=}")
         # composite covariance matrix of physical moments V_phys^comp = S_phys^T V_h_red S_phys; Eq. (154)
         Vphys_comp = np.zeros((2 * nmbMomentsPhys, 2 * nmbMomentsPhys), dtype = npt.Float64)  # rows and columns for exact-zero components remain zero
-        Vphys_comp[np.ix_(Hphys_mask, Hphys_mask)] = G_inv  # Eq. (153)
+        Vphys_comp[np.ix_(Hphys_mask, Hphys_mask)] = Vphys_red
         # set result
         self.HPhys._valsFlatIndex = Hphys_comp[:nmbMomentsPhys] + 1j * Hphys_comp[nmbMomentsPhys:]  # transform composite vector back to complex vector
-        print(f"!!! {self.HPhys._valsFlatIndex=}")
         self.HPhys.setCovarianceMatrixFromComp(Vphys_comp)
+        # handle bootstrap samples for physical moments if requested
+        if nmbBootstrapSamples > 0:
+          print(f"Calculating {nmbBootstrapSamples} bootstrap samples for physical moments")
+          for bsSampleIndex in range(nmbBootstrapSamples):
+            HmeasBs_comp = compositeVectorFromComplex(self.HMeas._bsSamplesFlatIndex[:, bsSampleIndex])
+            HmeasBs_red = HmeasBs_comp[Hmeas_mask]
+            #!NOTE! GLS assumes that Vmeas and hence L_V are known
+            #  exactly; so we don't bootstrap them here to make
+            #  bootstrap estimates consistent with the original GLS
+            #  fit.  Of course, one would obtain a statistically more
+            #  correct estimate of the covariance matrix if one also
+            #  bootstrapped Vmeas.  This would also provide an
+            #  estimate of how large this contribution is.
+            HmeasBs_white = scipy.linalg.solve_triangular(L_V, HmeasBs_red, lower = True)
+            HphysBs_red, _, rank_bs, _ = np.linalg.lstsq(I_white, HmeasBs_white, rcond = None)
+            if rank_bs < nmbPars:
+              raise ValueError(
+                f"Error: rank = {rank_bs} of whitened acceptance integral matrix for bootstrap sample {bsSampleIndex} "
+                f"< number of parameters = {nmbPars}."
+              )
+            HphysBs_comp = np.zeros((2 * nmbMomentsPhys, ), dtype = npt.Float64)
+            HphysBs_comp[Hphys_mask] = HphysBs_red
+            self.HPhys._bsSamplesFlatIndex[:, bsSampleIndex] = (
+              HphysBs_comp[:nmbMomentsPhys] + 1j * HphysBs_comp[nmbMomentsPhys:]
+            )
       else:
         raise ValueError(f"Unknown method: {linalgMethod}")
     self.HPhys.valid = True
