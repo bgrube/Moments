@@ -1335,8 +1335,8 @@ class MomentResult:
       J[i, 0] = -self[i].val / (H000val**2)  # partial derivative of H_i / H_0 w.r.t. H_0
     Jconj = np.zeros_like(J)  # conjugate-coordinate Jacobian; Eq. (142)
     J_aug = augmentedMatrixFromDirectAndComplementary(J, Jconj)  # augmented Jacobian; Eq. (133)
-    Vnorm_aug = J_aug @ (Vunnorm_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (140)
     # set covariance matrix for normalized moments
+    Vnorm_aug = J_aug @ (Vunnorm_aug @ np.asmatrix(J_aug).H)  # augmented covariance matrix for normalized moments; Eq. (140)
     self.setCovarianceMatrixFromAug(Vnorm_aug)
     # normalize each bootstrap sample
     for bsSampleIndex in range(self.nmbBootstrapSamples):
@@ -1790,20 +1790,20 @@ class MomentCalculator:
     REAL_DATA            = 0
     ACCEPTED_PHASE_SPACE = 4
 
-  class MethodType(Enum):
-    """Enumerates methods used for moment analysis"""
-    MATRIX_INVERSION          = 0  # use inverse or pseudo-inverse of acceptance integral matrix to calculate moments
-    GENERALIZED_LEAST_SQUARES = 1  # use generalized least-squares method to calculate moments
+  class LinalgMethodType(Enum):
+    """Enumerates linear-algebra methods used for moment analysis"""
+    MATRIX_INVERSION          = 0  # inverse or pseudo-inverse of acceptance integral matrix
+    GENERALIZED_LEAST_SQUARES = 1  # generalized least-squares method
 
   def calculateMoments(
     self,
-    dataSourceType:            DataSourceType = DataSourceType.REAL_DATA,  # type of data to calculate moments from
-    normalize:                 bool           = True,   # if set, physical moments are normalized to H_0(0, 0)
-    applyCovPoissonCorrection: bool           = True,   # if set, Poissonian fluctuation of number of events is taken into account  #TODO add this to `AnalysisConfig`?
-    nmbBootstrapSamples:       int            = 0,      # number of bootstrap samples; 0 means no bootstrapping
-    bootstrapRandomSeed:       int            = 12345,  # seed used for random number generator used for bootstrap samples
-    method:                    MethodType     = MethodType.MATRIX_INVERSION,  # method used for moment calculation
-    # method:                    MethodType     = MethodType.GENERALIZED_LEAST_SQUARES,  # method used for moment calculation
+    dataSourceType:            DataSourceType   = DataSourceType.REAL_DATA,  # type of data to calculate moments from
+    normalize:                 bool             = True,   # if set, physical moments are normalized to H_0(0, 0)
+    applyCovPoissonCorrection: bool             = True,   # if set, Poissonian fluctuation of number of events is taken into account  #TODO add this to `AnalysisConfig`?
+    nmbBootstrapSamples:       int              = 0,      # number of bootstrap samples; 0 means no bootstrapping
+    bootstrapRandomSeed:       int              = 12345,  # seed used for random number generator used for bootstrap samples
+    linalgMethod:              LinalgMethodType = LinalgMethodType.MATRIX_INVERSION,  # method used for moment calculation
+    # linalgMethod:              LinalgMethodType = LinalgMethodType.GENERALIZED_LEAST_SQUARES,  # method used for moment calculation
   ) -> None:
     """Calculates photoproduction moments and their covariances using given data source"""
     # ensure compatibility of moment indices for measured and physical moments
@@ -1865,7 +1865,7 @@ class MomentCalculator:
     # calculate physical moments and propagate uncertainty
     self.HPhys.nmbBootstrapSamples = nmbBootstrapSamples
     self.HPhys.bootstrapRandomSeed = bootstrapRandomSeed
-    Vphys_aug = np.empty(Vmeas_aug.shape, dtype = npt.Complex128)
+    Vphys_aug = np.empty(Vmeas_aug.shape, dtype = npt.Complex128)  # augmented covariance matrix of physical moments
     if integralMatrix is None:
       # ideal detector: physical moments are identical to measured moments
       #TODO this assertion is too strict, it is sufficient that maxL of measured moments is larger than maxL of physical moments and then only the corresponding subset of the measured moments and covariances is copied
@@ -1877,7 +1877,7 @@ class MomentCalculator:
     else:
       assert self.indicesMeas.maxL >= self.indicesPhys.maxL, f"{self.indicesMeas.maxL=} must be equal to or larger than {self.indicesPhys.maxL=}"
       nmbMomentsPhys = len(self.indicesPhys)
-      if method == MomentCalculator.MethodType.MATRIX_INVERSION:
+      if linalgMethod == MomentCalculator.LinalgMethodType.MATRIX_INVERSION:
         # get (pseudo-)inverse of acceptance integral matrix
         Iinv = integralMatrix.inverse
         # calculate physical moments, i.e. correct for detection efficiency ignoring the covariance of the measured moments
@@ -1891,9 +1891,9 @@ class MomentCalculator:
         J = Iinv  # Jacobian of efficiency correction; Eq. (101)
         Jconj = np.zeros_like(J)  # conjugate-coordinate Jacobian; Eq. (101)
         J_aug = augmentedMatrixFromDirectAndComplementary(J, Jconj)  # augmented Jacobian; Eq. (98)
-        Vphys_aug = J_aug @ (Vmeas_aug @ np.asmatrix(J_aug).H)  #!NOTE! @ is left-associative; Eq. (85)
+        Vphys_aug = J_aug @ (Vmeas_aug @ np.asmatrix(J_aug).H)  # Eq. (85)
         self.HPhys.setCovarianceMatrixFromAug(Vphys_aug)
-      elif method == MomentCalculator.MethodType.GENERALIZED_LEAST_SQUARES:
+      elif linalgMethod == MomentCalculator.LinalgMethodType.GENERALIZED_LEAST_SQUARES:
         print("Using generalized least-squares method to estimate physical moments")
         # construct quantities in real-valued composite representation
         Hmeas_comp = compositeVectorFromComplex(self.HMeas._valsFlatIndex)  # composite measured moments, Eq. (141)
@@ -1961,7 +1961,7 @@ class MomentCalculator:
         chi2 = residual.T @ Vmeas_red_inv @ residual  # Eq. (155)
         ndf = nmbMeas - nmbPars
         Pvalue = 1 - scipy.stats.chi2.cdf(chi2, ndf) if ndf != 0 else float('nan')
-        print(f"Goodness of generalized least-squares fit: chi^2 / ndf = {chi2} / {ndf} = {chi2 / ndf if ndf != 0 else float('inf')}, P-value = {Pvalue}")
+        print(f"Goodness of generalized least-squares fit: chi^2 / ndf = {chi2} / {ndf} = {chi2 / ndf if ndf != 0 else float('nan')}, P-value = {Pvalue}")
         # calculate composite quantities from reduced ones
         Hphys_comp = np.zeros((2 * nmbMomentsPhys, ), dtype = npt.Float64)
         Hphys_comp[Hphys_mask] = Hphys_red  # composite physical moments H_phys^comp = S_phys^T H_phys^red; Eq. (154)
@@ -1974,7 +1974,7 @@ class MomentCalculator:
         print(f"!!! {self.HPhys._valsFlatIndex=}")
         self.HPhys.setCovarianceMatrixFromComp(Vphys_comp)
       else:
-        raise ValueError(f"Unknown method: {method}")
+        raise ValueError(f"Unknown method: {linalgMethod}")
     self.HPhys.valid = True
     if normalize:
       self.HPhys.normalize()
